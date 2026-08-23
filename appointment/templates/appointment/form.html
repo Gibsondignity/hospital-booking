@@ -1,0 +1,43 @@
+{% extends "dashboard/base.html" %}
+
+{% block page_title %}{{ page_title }}{% endblock %}
+{% block page_subtitle %}<p class="topbar-subtitle">Reserve clinic time and capture the reason for the patient’s visit.</p>{% endblock %}
+
+{% block content %}
+  <section class="panel form-card">
+    <form method="post" novalidate>
+      {% csrf_token %}
+      {{ form.non_field_errors }}
+
+      <div class="form-section">
+        <div class="form-section-heading">
+          <h2>Appointment details</h2>
+          <p>Select the patient, practitioner, and preferred clinic time.</p>
+        </div>
+        <div class="form-grid">
+          {% include "shared/field.html" with field=form.patient %}
+          {% include "shared/field.html" with field=form.practitioner %}
+          {% include "shared/field.html" with field=form.appointment_date %}
+          {% include "shared/field.html" with field=form.appointment_time %}
+          {% include "shared/field.html" with field=form.appointment_type field_class="full" %}
+        </div>
+      </div>
+
+      <div class="form-section">
+        <div class="form-section-heading">
+          <h2>Visit information</h2>
+          <p>Add the clinical context staff need before the patient arrives.</p>
+        </div>
+        <div class="form-grid">
+          {% include "shared/field.html" with field=form.reason field_class="full" %}
+          {% include "shared/field.html" with field=form.notes field_class="full" %}
+        </div>
+      </div>
+
+      <div class="form-actions">
+        <a class="btn btn-secondary" href="{% url 'appointment:list' %}">Cancel</a>
+        <button class="btn btn-primary" type="submit">{{ submit_label }}</button>
+      </div>
+    </form>
+  </section>
+{% endblock %}

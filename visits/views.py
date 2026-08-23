@@ -36,7 +36,7 @@ def walk_in(request):
         log_event(actor=request.user, action="visit.walk_in_created", resource=visit)
         messages.success(request, f"Walk-in visit {visit.visit_number} created.")
         return redirect("visits:queue")
-    return render(request, "shared/form.html", {"form": form, "page_title": "Register walk-in visit", "submit_label": "Check patient in"})
+    return render(request, "visits/walk_in_form.html", {"form": form, "page_title": "Register walk-in visit", "submit_label": "Check patient in"})
 
 
 @clinic_permission_required("visits.change_visit")

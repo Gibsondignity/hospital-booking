@@ -16,7 +16,7 @@
     <header class="panel-head"><div><h2 class="panel-title">Patients waiting</h2><div class="panel-subtitle">Start from your assigned or currently unassigned queue</div></div><a class="panel-link" href="{% url 'visits:queue' %}">Full queue</a></header>
     <div class="table-wrap"><table class="data-table"><thead><tr><th>Patient</th><th>Arrival</th><th>Visit</th><th>Assigned</th><th></th></tr></thead><tbody>
       {% for visit in waiting %}<tr><td><div class="patient-cell"><a href="{{ visit.patient.get_absolute_url }}">{{ visit.patient.full_name }}</a><span>{{ visit.patient.patient_number }}</span></div></td><td>{{ visit.checked_in_at|time:"H:i" }}</td><td>{{ visit.visit_number }}</td><td>{{ visit.practitioner|default:"Unassigned" }}</td><td><form method="post" action="{% url 'clinical:consultation_start' visit.pk %}">{% csrf_token %}<button class="btn btn-primary" type="submit">{% if visit.clinical_examination %}Continue consultation{% else %}Start consultation{% endif %}</button></form></td></tr>
-      {% empty %}<tr><td colspan="5" class="empty">No patients are waiting for you.</td></tr>{% endfor %}
+      {% empty %}<tr><td colspan="5" class="table-empty-cell"><div class="empty-state"><strong>No patients waiting</strong><p>Assigned and unassigned arrivals will appear here.</p></div></td></tr>{% endfor %}
     </tbody></table></div>
   </article>
   <article class="panel">
@@ -33,7 +33,7 @@
     <header class="panel-head"><div><h2 class="panel-title">Open examinations</h2><div class="panel-subtitle">Drafts that still require finalization</div></div></header>
     <div class="table-wrap"><table class="data-table"><thead><tr><th>Patient</th><th>Visit</th><th>Updated</th><th>Status</th><th></th></tr></thead><tbody>
       {% for exam in drafts %}<tr><td>{{ exam.patient.full_name }}</td><td>{{ exam.visit.visit_number }}</td><td>{{ exam.updated_at|timesince }} ago</td><td><span class="badge {{ exam.status }}">{{ exam.get_status_display }}</span></td><td><a class="btn" href="{% url 'clinical:consultation' exam.visit.pk %}">Continue</a></td></tr>
-      {% empty %}<tr><td colspan="5" class="empty">No draft examinations.</td></tr>{% endfor %}
+      {% empty %}<tr><td colspan="5" class="table-empty-cell"><div class="empty-state"><strong>No open examinations</strong><p>Draft clinical records will appear here.</p></div></td></tr>{% endfor %}
     </tbody></table></div>
   </article>
   <article class="panel">

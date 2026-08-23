@@ -1,9 +1,10 @@
 {% extends "dashboard/base.html" %}
 {% block page_title %}Staff{% endblock %}
+{% block page_subtitle %}<p class="topbar-subtitle">Manage clinic staff accounts, roles, and access status.</p>{% endblock %}
 {% block content %}
-<section class="panel">
+<section class="panel table-panel">
   <div class="toolbar">
-    <span class="muted">Clinic staff accounts and assigned roles</span>
+    <div class="toolbar-copy"><h2 class="panel-title">Staff directory</h2><p>Clinic staff accounts and their assigned responsibilities.</p></div>
     {% if perms.accounts.add_customuser %}<a class="btn btn-primary" href="{% url 'accounts:staff_create' %}">Add staff member</a>{% endif %}
   </div>
   <div class="table-wrap">
@@ -12,7 +13,7 @@
       <tbody>
         {% for member in staff_members %}
         <tr><td>{{ member.get_full_name|default:member.username }}</td><td>{{ member.username }}</td><td>{{ member.get_role_display }}</td><td>{{ member.phone|default:"—" }}</td><td><span class="badge {% if member.is_active %}completed{% else %}cancelled{% endif %}">{% if member.is_active %}Active{% else %}Inactive{% endif %}</span></td></tr>
-        {% empty %}<tr><td colspan="5" class="empty-state">No staff accounts found.</td></tr>{% endfor %}
+        {% empty %}<tr><td colspan="5" class="table-empty-cell"><div class="empty-state"><strong>No staff accounts found</strong><p>Add the first team member to begin assigning clinic roles.</p></div></td></tr>{% endfor %}
       </tbody>
     </table>
   </div>

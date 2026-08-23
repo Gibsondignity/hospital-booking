@@ -9,6 +9,18 @@ from .models import Visit
 
 
 class VisitTests(ClinicTestCase):
+    def test_walk_in_form_uses_sectioned_layout(self):
+        self.client.force_login(self.receptionist)
+        response = self.client.get(reverse("visits:walk_in"))
+        self.assertContains(response, "Patient and practitioner")
+        self.assertContains(response, "Visit information")
+        self.assertContains(response, 'class="panel form-card"', html=False)
+
+    def test_visit_and_queue_tables_use_shared_data_table(self):
+        self.client.force_login(self.receptionist)
+        self.assertContains(self.client.get(reverse("visits:list")), 'class="data-table"', html=False)
+        self.assertContains(self.client.get(reverse("visits:queue")), 'class="data-table"', html=False)
+
     def test_walk_in_visit_does_not_require_appointment(self):
         patient = self.make_patient()
         self.client.force_login(self.receptionist)

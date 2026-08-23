@@ -1,1 +1,32 @@
-{% extends "dashboard/base.html" %}{% block page_title %}{{ page_title }}{% endblock %}{% block content %}<section class="panel"><form method="post" enctype="multipart/form-data">{% csrf_token %}{{ form.non_field_errors }}<div class="form-grid">{% for field in form %}{% if not field.is_hidden %}<div class="field"><label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} *{% endif %}</label>{{ field }}{{ field.errors }}{% if field.help_text %}<small class="helptext">{{ field.help_text }}</small>{% endif %}</div>{% else %}{{ field }}{% endif %}{% endfor %}</div><div class="actions" style="margin-top:20px"><button type="submit" class="btn btn-primary">{{ submit_label|default:"Save" }}</button><a class="btn" href="javascript:history.back()">Cancel</a></div></form></section>{% endblock %}
+{% extends "dashboard/base.html" %}
+
+{% block page_title %}{{ page_title }}{% endblock %}
+{% block page_subtitle %}<p class="topbar-subtitle">Enter the required information below. Fields marked with an asterisk are required.</p>{% endblock %}
+
+{% block content %}
+  <section class="panel form-card">
+    <form method="post" enctype="multipart/form-data" novalidate>
+      {% csrf_token %}
+      {{ form.non_field_errors }}
+      <div class="form-section">
+        <div class="form-section-heading">
+          <h2>{{ section_title|default:page_title }}</h2>
+          <p>{{ section_description|default:"Review the details carefully before saving this record." }}</p>
+        </div>
+        <div class="form-grid">
+          {% for field in form %}
+            {% if field.is_hidden %}
+              {{ field }}
+            {% else %}
+              {% include "shared/field.html" with field=field %}
+            {% endif %}
+          {% endfor %}
+        </div>
+      </div>
+      <div class="form-actions">
+        <a class="btn btn-secondary" href="javascript:history.back()">Cancel</a>
+        <button type="submit" class="btn btn-primary">{{ submit_label|default:"Save" }}</button>
+      </div>
+    </form>
+  </section>
+{% endblock %}

@@ -1,0 +1,40 @@
+{% extends "dashboard/base.html" %}
+
+{% block page_title %}{{ page_title }}{% endblock %}
+{% block page_subtitle %}<p class="topbar-subtitle">Check in an unscheduled patient and place them into today’s care workflow.</p>{% endblock %}
+
+{% block content %}
+  <section class="panel form-card">
+    <form method="post" novalidate>
+      {% csrf_token %}
+      {{ form.non_field_errors }}
+
+      <div class="form-section">
+        <div class="form-section-heading">
+          <h2>Patient and practitioner</h2>
+          <p>Identify the patient and assign the clinician responsible for this visit.</p>
+        </div>
+        <div class="form-grid">
+          {% include "shared/field.html" with field=form.patient %}
+          {% include "shared/field.html" with field=form.practitioner %}
+        </div>
+      </div>
+
+      <div class="form-section">
+        <div class="form-section-heading">
+          <h2>Visit information</h2>
+          <p>Record the presenting concern and any useful front-desk notes.</p>
+        </div>
+        <div class="form-grid">
+          {% include "shared/field.html" with field=form.chief_complaint field_class="full" %}
+          {% include "shared/field.html" with field=form.notes field_class="full" %}
+        </div>
+      </div>
+
+      <div class="form-actions">
+        <a class="btn btn-secondary" href="{% url 'visits:list' %}">Cancel</a>
+        <button class="btn btn-primary" type="submit">{{ submit_label }}</button>
+      </div>
+    </form>
+  </section>
+{% endblock %}

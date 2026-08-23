@@ -1,1 +1,115 @@
-{% extends "dashboard/base.html" %}{% block page_title %}{{ page_title }}{% endblock %}{% block content %}<section class="panel">{% if duplicate_candidates %}<div class="alert error"><strong>Potential duplicate records found.</strong>{% for candidate in duplicate_candidates %}<div>{{ candidate.patient_number }} · {{ candidate.full_name }} · {{ candidate.phone }}</div>{% endfor %}<p>Confirm below only if you have verified this is a different patient.</p></div>{% endif %}<form method="post" enctype="multipart/form-data">{% csrf_token %}{{ form.non_field_errors }}<div class="form-grid">{% for field in form %}{% if not field.is_hidden %}<div class="field"><label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} *{% endif %}</label>{{ field }}{{ field.errors }}</div>{% endif %}{% endfor %}</div>{% if duplicate_candidates %}<input type="hidden" name="confirm_duplicate" value="true">{% endif %}<div class="actions" style="margin-top:20px"><button class="btn btn-primary" type="submit">Save patient</button><a class="btn" href="{% url 'patients:list' %}">Cancel</a></div></form></section>{% endblock %}
+{% extends "dashboard/base.html" %}
+
+{% block page_title %}{{ page_title }}{% endblock %}
+{% block page_subtitle %}<p class="topbar-subtitle">Create and maintain a complete, reliable patient record.</p>{% endblock %}
+
+{% block content %}
+  {% if duplicate_candidates %}
+    <div class="alert error" role="alert">
+      <strong>Potential duplicate records found.</strong>
+      {% for candidate in duplicate_candidates %}
+        <div>{{ candidate.patient_number }} · {{ candidate.full_name }} · {{ candidate.phone }}</div>
+      {% endfor %}
+      <p>Confirm below only after verifying that this is a different patient.</p>
+    </div>
+  {% endif %}
+
+  <section class="panel form-card">
+    <form method="post" enctype="multipart/form-data" novalidate>
+      {% csrf_token %}
+      {{ form.non_field_errors }}
+
+      <div class="form-section">
+        <div class="form-section-heading">
+          <h2>Personal information</h2>
+          <p>Core identity details used throughout the patient record.</p>
+        </div>
+        <div class="form-grid three-col">
+          {% include "shared/field.html" with field=form.first_name %}
+          {% include "shared/field.html" with field=form.middle_name %}
+          {% include "shared/field.html" with field=form.last_name %}
+          {% include "shared/field.html" with field=form.date_of_birth %}
+          {% include "shared/field.html" with field=form.gender %}
+          {% include "shared/field.html" with field=form.occupation %}
+          {% include "shared/field.html" with field=form.national_id field_class="span-2" %}
+          <div class="field upload-field">
+            <label for="{{ form.photograph.id_for_label }}">{{ form.photograph.label }}</label>
+            <div class="upload-field-content">
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 16.5V19a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2.5M8 8l4-4 4 4M12 4v11"/></svg>
+              <div>
+                <strong>Upload patient photo</strong>
+                <span>PNG or JPG, clear front-facing image</span>
+              </div>
+            </div>
+            {{ form.photograph }}
+            {{ form.photograph.errors }}
+            <img class="upload-preview" id="patient-photo-preview" alt="Selected patient photograph preview" hidden>
+          </div>
+        </div>
+      </div>
+
+      <div class="form-section">
+        <div class="form-section-heading">
+          <h2>Contact information</h2>
+          <p>Primary channels for clinic communication and reminders.</p>
+        </div>
+        <div class="form-grid three-col">
+          {% include "shared/field.html" with field=form.phone %}
+          {% include "shared/field.html" with field=form.alternative_phone %}
+          {% include "shared/field.html" with field=form.email %}
+        </div>
+      </div>
+
+      <div class="form-section">
+        <div class="form-section-heading">
+          <h2>Address</h2>
+          <p>Current residential and regional details.</p>
+        </div>
+        <div class="form-grid">
+          {% include "shared/field.html" with field=form.address field_class="full" %}
+          {% include "shared/field.html" with field=form.city %}
+          {% include "shared/field.html" with field=form.region %}
+        </div>
+      </div>
+
+      <div class="form-section">
+        <div class="form-section-heading">
+          <h2>Emergency contact</h2>
+          <p>A trusted person to contact when urgent support is needed.</p>
+        </div>
+        <div class="form-grid three-col">
+          {% include "shared/field.html" with field=form.emergency_contact_name %}
+          {% include "shared/field.html" with field=form.emergency_contact_relationship %}
+          {% include "shared/field.html" with field=form.emergency_contact_phone %}
+        </div>
+      </div>
+
+      {% if duplicate_candidates %}<input type="hidden" name="confirm_duplicate" value="true">{% endif %}
+      <div class="form-actions">
+        <a class="btn btn-secondary" href="{% url 'patients:list' %}">Cancel</a>
+        <button class="btn btn-primary" type="submit">{% if form.instance.pk %}Update patient{% else %}Register patient{% endif %}</button>
+      </div>
+    </form>
+  </section>
+{% endblock %}
+
+{% block scripts %}
+  {{ block.super }}
+  <script>
+    (() => {
+      const input = document.getElementById('{{ form.photograph.id_for_label }}');
+      const preview = document.getElementById('patient-photo-preview');
+      if (!input || !preview) return;
+      input.addEventListener('change', () => {
+        const file = input.files && input.files[0];
+        if (!file) {
+          preview.hidden = true;
+          preview.removeAttribute('src');
+          return;
+        }
+        preview.src = URL.createObjectURL(file);
+        preview.hidden = false;
+      });
+    })();
+  </script>
+{% endblock %}

@@ -12,6 +12,19 @@ from .models import Appointment
 
 
 class AppointmentTests(ClinicTestCase):
+    def test_appointment_form_uses_sectioned_layout(self):
+        self.client.force_login(self.receptionist)
+        response = self.client.get(reverse("appointment:create"))
+        self.assertContains(response, "Appointment details")
+        self.assertContains(response, "Visit information")
+        self.assertContains(response, 'class="panel form-card"', html=False)
+
+    def test_appointment_schedule_uses_shared_data_table(self):
+        self.client.force_login(self.receptionist)
+        response = self.client.get(reverse("appointment:list"))
+        self.assertContains(response, "Appointment schedule")
+        self.assertContains(response, 'class="data-table"', html=False)
+
     def test_appointment_has_reference_and_patient(self):
         appointment = self.make_appointment()
         self.assertEqual(appointment.reference, "APT-000001")

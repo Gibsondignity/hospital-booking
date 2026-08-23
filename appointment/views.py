@@ -37,7 +37,7 @@ def appointment_create(request):
         log_event(actor=request.user, action="appointment.created", resource=appointment)
         messages.success(request, f"Appointment {appointment.reference} scheduled.")
         return redirect("appointment:list")
-    return render(request, "shared/form.html", {"form": form, "page_title": "Schedule appointment", "submit_label": "Save appointment"})
+    return render(request, "appointment/form.html", {"form": form, "page_title": "Schedule appointment", "submit_label": "Save appointment"})
 
 
 @clinic_permission_required("appointment.change_appointment")

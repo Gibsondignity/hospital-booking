@@ -56,6 +56,20 @@ class PatientModelTests(ClinicTestCase):
 
 
 class PatientViewTests(ClinicTestCase):
+    def test_registration_form_uses_sectioned_layout(self):
+        self.client.force_login(self.receptionist)
+        response = self.client.get(reverse("patients:create"))
+        self.assertContains(response, "Personal information")
+        self.assertContains(response, "Contact information")
+        self.assertContains(response, "Emergency contact")
+        self.assertContains(response, 'class="panel form-card"', html=False)
+
+    def test_patient_directory_uses_shared_data_table(self):
+        self.client.force_login(self.receptionist)
+        response = self.client.get(reverse("patients:list"))
+        self.assertContains(response, "Patient directory")
+        self.assertContains(response, 'class="data-table"', html=False)
+
     def test_receptionist_can_register_patient(self):
         self.client.force_login(self.receptionist)
         response = self.client.post(reverse("patients:create"), {"first_name": "Efua", "last_name": "Mensah", "date_of_birth": "1993-02-03", "gender": "female", "phone": "0247777777"})
