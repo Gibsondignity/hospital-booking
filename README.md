@@ -53,7 +53,7 @@ Patient numbers use the configured patient prefix and an independent sequence, f
 
 ## Environment variables
 
-Copy `.env.example` for reference and export the selected values into the application environment before starting Django. At minimum configure:
+Copy `.env.example` to `.env` and configure the selected values before starting Django. Values exported by the shell or deployment environment take precedence. At minimum configure:
 
 - `DJANGO_SECRET_KEY`: required whenever `DJANGO_DEBUG=False`.
 - `DJANGO_DEBUG`: `True` only for local development.
@@ -62,7 +62,7 @@ Copy `.env.example` for reference and export the selected values into the applic
 - `DB_ENGINE`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`: database settings; SQLite is supported locally and PostgreSQL can be configured for production.
 - `ARKESSEL_API_KEY`, `ARKESSEL_SENDER_ID`, `SMS_PROVIDER`: SMS provider settings; credentials are never committed.
 
-The project intentionally does not automatically parse `.env` files. Configure the environment through your shell, Docker Compose, systemd or the deployment platform.
+The project automatically reads a local `.env` file when present. The file is ignored by Git and must not be committed. Production deployments can instead configure variables through Docker Compose, systemd, or the deployment platform.
 
 ## Local setup
 
@@ -70,8 +70,7 @@ The project intentionally does not automatically parse `.env` files. Configure t
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-export DJANGO_DEBUG=True
-export DJANGO_SECRET_KEY='replace-with-a-long-random-development-secret'
+cp .env.example .env
 python manage.py migrate
 python manage.py setup_clinic_roles
 python manage.py createsuperuser
