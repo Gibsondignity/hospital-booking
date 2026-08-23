@@ -36,14 +36,27 @@
 .badge-draft { background: #fff7e6; color: var(--amber); }
 .badge-in_progress { background: #edf5ff; color: var(--blue); }
 .badge-finalized { background: #eaf7f1; color: var(--green); }
+.register-filters { display: grid; grid-template-columns: minmax(220px,2fr) repeat(2,minmax(150px,1fr)) repeat(2,minmax(135px,.8fr)) auto auto; gap: 10px; align-items: end; padding: 16px 20px; border-bottom: 1px solid var(--line); background: #fbfcfe; }
+.register-filters > input, .register-filters > select, .register-filters label input { width: 100%; min-width: 0; min-height: 42px; border: 1px solid #cbd8e3; border-radius: 9px; padding: 8px 10px; background: #fff; color: var(--ink); font: inherit; }
+.register-filters label span { display: block; margin-bottom: 3px; color: var(--muted); font-size: 11px; font-weight: 700; }
+.record-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; padding: 20px; border-bottom: 1px solid var(--line); }
+.record-heading h2 { margin: 0; font-size: 20px; }.record-heading p { margin: 3px 0 0; color: var(--muted); }
+.record-meta { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 14px; margin: 0; padding: 18px 20px; background: #f8fafc; }
+.record-meta dt { color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; }.record-meta dd { margin: 4px 0 0; font-weight: 600; }
+.rx-readout { margin: 20px; width: calc(100% - 40px); }.rx-notes { margin: 0 20px 20px; padding: 14px; border-radius: 9px; background: var(--paper); }.rx-notes p { margin: 5px 0 0; }
+
+@media (max-width: 1400px) { .register-filters { grid-template-columns: repeat(3,minmax(160px,1fr)); } }
 
 @media (max-width: 768px) {
   .two-eye, .review-grid, .clinical-detail-grid, .clinical-form-grid, .form-grid { grid-template-columns: 1fr; }
   .context-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .eye-table { font-size: 12px; }
   .eye-table th, .eye-table td { padding: 6px 4px; }
+  .register-filters { grid-template-columns: 1fr 1fr; }.register-filters > input:first-child { grid-column: 1 / -1; }
+  .record-meta { grid-template-columns: 1fr 1fr; }
 }
 
 @media (max-width: 430px) {
   .context-bar { grid-template-columns: 1fr 1fr; }
+  .register-filters, .record-meta { grid-template-columns: 1fr; }.register-filters > input:first-child { grid-column: auto; }
 }

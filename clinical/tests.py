@@ -838,3 +838,118 @@ class RoleAndClinicalObjectPermissionTests(ClinicTestCase):
         self.assertFalse(response.context["can_view_clinical_history"])
         self.assertEqual(list(response.context["examinations"]), [])
         self.assertEqual(list(response.context["follow_ups"]), [])
+
+
+class ClinicalRegisterIntegrationTests(ClinicTestCase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        User = get_user_model()
+        cls.nurse = User.objects.create_user(username="register-nurse", role=StaffRole.NURSE)
+        cls.nurse.groups.add(Group.objects.get(name=StaffRole.NURSE))
+        cls.optician = User.objects.create_user(username="register-optician", role=StaffRole.OPTICIAN)
+        cls.optician.groups.add(Group.objects.get(name=StaffRole.OPTICIAN))
+
+    def _finalized_record(self, note="Private clinical narrative"):
+        visit = Visit.objects.create(
+            patient=self.make_patient(), practitioner=self.clinician, created_by=self.receptionist
+        )
+        exam = start_consultation(visit, self.clinician)
+        exam.chief_complaint = "Blurred vision"
+        exam.clinical_notes = note
+        exam.save()
+        add_primary_diagnosis(exam, self.clinician, "Myopia")
+        prescription = EyeglassPrescription.objects.create(
+            examination=exam, patient=visit.patient, visit=visit, prescriber=self.clinician,
+            od_sphere=-1, os_sphere=-1.25, notes="Use for spectacles",
+        )
+        FollowUpRecommendation.objects.create(
+            examination=exam, patient=visit.patient, required=True,
+            due_date=timezone.localdate() + timedelta(days=14), reason="Refraction review",
+        )
+        finalize_examination(exam, self.clinician)
+        prescription.refresh_from_db()
+        return visit, exam, prescription
+
+    def test_named_register_routes_resolve_and_render_for_clinician(self):
+        self._finalized_record()
+        self.client.force_login(self.clinician)
+        for route in ("consultation_list", "examination_list", "prescription_list", "follow_up_list"):
+            with self.subTest(route=route):
+                self.assertEqual(self.client.get(reverse(f"clinical:{route}")).status_code, 200)
+
+    def test_sidebar_targets_real_clinical_pages(self):
+        self.client.force_login(self.clinician)
+        response = self.client.get(reverse("dashboard:home"))
+        self.assertContains(response, f'href="{reverse("clinical:consultation_list")}"')
+        self.assertContains(response, f'href="{reverse("clinical:examination_list")}"')
+        self.assertContains(response, f'href="{reverse("clinical:prescription_list")}"')
+        self.assertContains(response, f'href="{reverse("clinical:follow_up_list")}"')
+        self.assertNotContains(response, ">Observations</a>")
+
+    def test_nurse_uses_workspace_queue_without_fake_clinical_link(self):
+        self.client.force_login(self.nurse)
+        response = self.client.get(reverse("dashboard:home"))
+        self.assertContains(response, f'href="{reverse("visits:queue")}"')
+        self.assertNotContains(response, ">Observations</a>")
+        self.assertNotContains(response, ">Clinical records</a>")
+        self.assertEqual(self.client.get(reverse("clinical:examination_list")).status_code, 403)
+
+    def test_reception_cannot_open_any_clinical_register(self):
+        self.client.force_login(self.receptionist)
+        for route in ("consultation_list", "examination_list", "prescription_list", "follow_up_list"):
+            with self.subTest(route=route):
+                self.assertEqual(self.client.get(reverse(f"clinical:{route}")).status_code, 403)
+
+    def test_optician_sees_only_prescription_register_and_safe_detail(self):
+        _, exam, prescription = self._finalized_record()
+        self.client.force_login(self.optician)
+        dashboard = self.client.get(reverse("dashboard:home"))
+        self.assertContains(dashboard, f'href="{reverse("clinical:prescription_list")}"')
+        self.assertNotContains(dashboard, ">Clinical records</a>")
+        self.assertEqual(self.client.get(reverse("clinical:examination_detail", args=[exam.pk])).status_code, 403)
+        detail = self.client.get(reverse("clinical:prescription_detail", args=[prescription.pk]))
+        self.assertEqual(detail.status_code, 200)
+        self.assertContains(detail, prescription.prescription_number)
+        self.assertContains(detail, "Use for spectacles")
+        self.assertNotContains(detail, "Private clinical narrative")
+
+    def test_optician_cannot_see_draft_prescription(self):
+        visit = Visit.objects.create(patient=self.make_patient(), practitioner=self.clinician, created_by=self.receptionist)
+        exam = start_consultation(visit, self.clinician)
+        prescription = EyeglassPrescription.objects.create(
+            examination=exam, patient=visit.patient, visit=visit, prescriber=self.clinician, od_sphere=0,
+        )
+        self.client.force_login(self.optician)
+        self.assertEqual(self.client.get(reverse("clinical:prescription_detail", args=[prescription.pk])).status_code, 404)
+        self.assertNotContains(self.client.get(reverse("clinical:prescription_list")), prescription.prescription_number)
+
+    def test_clinician_register_does_not_expose_other_practitioner_draft(self):
+        User = get_user_model()
+        other = User.objects.create_user(username="register-other", role=StaffRole.OPHTHALMOLOGIST)
+        other.groups.add(Group.objects.get(name=StaffRole.OPHTHALMOLOGIST))
+        visit = Visit.objects.create(patient=self.make_patient(), practitioner=other, created_by=self.receptionist)
+        exam = start_consultation(visit, other)
+        self.client.force_login(self.clinician)
+        response = self.client.get(reverse("clinical:examination_list"))
+        self.assertNotContains(response, exam.visit.visit_number)
+
+    def test_register_filters_find_expected_records(self):
+        visit, exam, prescription = self._finalized_record()
+        self.client.force_login(self.clinician)
+        self.assertContains(self.client.get(reverse("clinical:consultation_list"), {"q": visit.visit_number}), visit.visit_number)
+        self.assertContains(self.client.get(reverse("clinical:examination_list"), {"q": "Myopia"}), visit.visit_number)
+        self.assertContains(self.client.get(reverse("clinical:prescription_list"), {"q": prescription.prescription_number}), prescription.prescription_number)
+        self.assertContains(self.client.get(reverse("clinical:follow_up_list"), {"due": "soon"}), "Refraction review")
+
+    def test_unassigned_waiting_visit_renders_start_but_invalid_in_consultation_visit_does_not(self):
+        waiting = Visit.objects.create(patient=self.make_patient(), practitioner=None, created_by=self.receptionist)
+        invalid = Visit.objects.create(
+            patient=self.make_patient(), practitioner=None, status=Visit.Status.IN_CONSULTATION,
+            created_by=self.receptionist,
+        )
+        self.client.force_login(self.clinician)
+        response = self.client.get(reverse("clinical:consultation_list"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, reverse("clinical:consultation_start", args=[waiting.pk]))
+        self.assertNotContains(response, reverse("clinical:consultation_start", args=[invalid.pk]))

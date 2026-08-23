@@ -3,15 +3,19 @@
 from datetime import timedelta
 
 from django.contrib import messages
+from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 from django.views.decorators.http import require_GET, require_POST
 
+from accounts.models import StaffRole
 from clinic.auth import clinic_permission_required
 from clinic.models import ClinicConfiguration
 from clinic.services import log_event
@@ -69,6 +73,214 @@ FULL_EDIT_SECTIONS = {
     "create_follow_up_appointment",
 }
 LIMITED_EDIT_SECTIONS = {"visual_acuity", "measurements"}
+
+
+def _clinical_practitioners():
+    return get_user_model().objects.filter(
+        role__in=[StaffRole.OPTOMETRIST, StaffRole.OPHTHALMOLOGIST], is_active=True
+    ).order_by("first_name", "last_name", "username")
+
+
+def _filter_date_range(queryset, request, field):
+    date_from = request.GET.get("date_from", "").strip()
+    date_to = request.GET.get("date_to", "").strip()
+    if parse_date(date_from):
+        queryset = queryset.filter(**{f"{field}__date__gte": date_from})
+    if parse_date(date_to):
+        queryset = queryset.filter(**{f"{field}__date__lte": date_to})
+    return queryset, date_from, date_to
+
+
+def _pagination_query(request):
+    params = request.GET.copy()
+    params.pop("page", None)
+    return params.urlencode()
+
+
+def _require_clinical_register(user, permission="clinical.view_clinicalexamination"):
+    if not user.has_perm(permission):
+        raise PermissionDenied
+
+
+def _can_view_prescription_register(user):
+    return user.has_perm("clinical.view_eyeglassprescription") or user.has_perm(
+        "clinical.view_finalized_prescription"
+    )
+
+
+@login_required
+def consultation_list(request):
+    _require_clinical_register(request.user)
+    visits = Visit.objects.select_related(
+        "patient", "practitioner", "clinical_examination", "clinical_examination__practitioner"
+    ).exclude(status=Visit.Status.CANCELLED)
+    if not request.user.is_clinic_administrator:
+        visits = visits.filter(
+            Q(practitioner=request.user)
+            | Q(clinical_examination__practitioner=request.user)
+            | Q(status=Visit.Status.WAITING, practitioner__isnull=True)
+        )
+    query = request.GET.get("q", "").strip()
+    status = request.GET.get("status", "").strip()
+    practitioner = request.GET.get("practitioner", "").strip()
+    if query:
+        visits = visits.filter(
+            Q(visit_number__icontains=query)
+            | Q(patient__patient_number__icontains=query)
+            | Q(patient__first_name__icontains=query)
+            | Q(patient__last_name__icontains=query)
+        )
+    if status == "waiting":
+        visits = visits.filter(status=Visit.Status.WAITING)
+    elif status in ClinicalExamination.Status.values:
+        visits = visits.filter(clinical_examination__status=status)
+    if practitioner.isdigit():
+        visits = visits.filter(
+            Q(practitioner_id=practitioner) | Q(clinical_examination__practitioner_id=practitioner)
+        )
+    visits, date_from, date_to = _filter_date_range(visits, request, "checked_in_at")
+    page = Paginator(visits.order_by("-checked_in_at"), 20).get_page(request.GET.get("page"))
+    return render(request, "clinical/consultation_list.html", {
+        "page_obj": page, "query": query, "selected_status": status,
+        "selected_practitioner": practitioner, "date_from": date_from, "date_to": date_to,
+        "practitioners": _clinical_practitioners(), "examination_statuses": ClinicalExamination.Status.choices,
+        "pagination_query": _pagination_query(request),
+    })
+
+
+@login_required
+def examination_list(request):
+    _require_clinical_register(request.user)
+    examinations = ClinicalExamination.objects.select_related("patient", "visit", "practitioner").prefetch_related(
+        "diagnoses__diagnosis"
+    )
+    if not request.user.is_clinic_administrator:
+        examinations = examinations.filter(
+            Q(status=ClinicalExamination.Status.FINALIZED) | Q(practitioner=request.user)
+        )
+    query = request.GET.get("q", "").strip()
+    status = request.GET.get("status", "").strip()
+    practitioner = request.GET.get("practitioner", "").strip()
+    if query:
+        examinations = examinations.filter(
+            Q(visit__visit_number__icontains=query) | Q(patient__patient_number__icontains=query)
+            | Q(patient__first_name__icontains=query) | Q(patient__last_name__icontains=query)
+            | Q(diagnoses__diagnosis__name__icontains=query)
+        ).distinct()
+    if status in ClinicalExamination.Status.values:
+        examinations = examinations.filter(status=status)
+    if practitioner.isdigit():
+        examinations = examinations.filter(practitioner_id=practitioner)
+    examinations, date_from, date_to = _filter_date_range(examinations, request, "examined_at")
+    page = Paginator(examinations.order_by("-examined_at"), 20).get_page(request.GET.get("page"))
+    return render(request, "clinical/examination_list.html", {
+        "page_obj": page, "query": query, "selected_status": status,
+        "selected_practitioner": practitioner, "date_from": date_from, "date_to": date_to,
+        "practitioners": _clinical_practitioners(), "status_choices": ClinicalExamination.Status.choices,
+        "pagination_query": _pagination_query(request),
+    })
+
+
+@login_required
+def prescription_list(request):
+    if not _can_view_prescription_register(request.user):
+        raise PermissionDenied
+    prescriptions = EyeglassPrescription.objects.select_related(
+        "patient", "visit", "examination", "prescriber"
+    ).prefetch_related("optical_orders")
+    if not request.user.has_perm("clinical.view_eyeglassprescription"):
+        prescriptions = prescriptions.filter(
+            examination__status=ClinicalExamination.Status.FINALIZED,
+            status__in=[EyeglassPrescription.Status.ACTIVE, EyeglassPrescription.Status.EXPIRED,
+                        EyeglassPrescription.Status.SUPERSEDED],
+        )
+    elif not request.user.is_clinic_administrator:
+        prescriptions = prescriptions.filter(
+            Q(examination__status=ClinicalExamination.Status.FINALIZED) | Q(prescriber=request.user)
+        )
+    query = request.GET.get("q", "").strip()
+    status = request.GET.get("status", "").strip()
+    prescriber = request.GET.get("practitioner", "").strip()
+    if query:
+        prescriptions = prescriptions.filter(
+            Q(prescription_number__icontains=query) | Q(patient__patient_number__icontains=query)
+            | Q(patient__first_name__icontains=query) | Q(patient__last_name__icontains=query)
+        )
+    if status in EyeglassPrescription.Status.values:
+        prescriptions = prescriptions.filter(status=status)
+    if prescriber.isdigit():
+        prescriptions = prescriptions.filter(prescriber_id=prescriber)
+    date_from = request.GET.get("date_from", "").strip()
+    date_to = request.GET.get("date_to", "").strip()
+    if parse_date(date_from):
+        prescriptions = prescriptions.filter(issue_date__gte=date_from)
+    if parse_date(date_to):
+        prescriptions = prescriptions.filter(issue_date__lte=date_to)
+    page = Paginator(prescriptions, 20).get_page(request.GET.get("page"))
+    return render(request, "clinical/prescription_list.html", {
+        "page_obj": page, "query": query, "selected_status": status,
+        "selected_practitioner": prescriber, "date_from": date_from, "date_to": date_to,
+        "practitioners": _clinical_practitioners(), "status_choices": EyeglassPrescription.Status.choices,
+        "pagination_query": _pagination_query(request),
+    })
+
+
+@login_required
+def prescription_detail(request, pk):
+    if not _can_view_prescription_register(request.user):
+        raise PermissionDenied
+    prescriptions = EyeglassPrescription.objects.select_related(
+        "patient", "visit", "examination", "prescriber"
+    ).prefetch_related("optical_orders")
+    if not request.user.has_perm("clinical.view_eyeglassprescription"):
+        prescriptions = prescriptions.filter(
+            examination__status=ClinicalExamination.Status.FINALIZED,
+            status__in=[EyeglassPrescription.Status.ACTIVE, EyeglassPrescription.Status.EXPIRED,
+                        EyeglassPrescription.Status.SUPERSEDED],
+        )
+    elif not request.user.is_clinic_administrator:
+        prescriptions = prescriptions.filter(
+            Q(examination__status=ClinicalExamination.Status.FINALIZED) | Q(prescriber=request.user)
+        )
+    prescription = get_object_or_404(prescriptions, pk=pk)
+    return render(request, "clinical/prescription_detail.html", {"prescription": prescription})
+
+
+@login_required
+def follow_up_list(request):
+    _require_clinical_register(request.user, "clinical.view_followuprecommendation")
+    follow_ups = FollowUpRecommendation.objects.select_related(
+        "patient", "examination", "examination__visit", "examination__practitioner"
+    ).filter(required=True)
+    if not request.user.is_clinic_administrator:
+        follow_ups = follow_ups.filter(examination__practitioner=request.user)
+    query = request.GET.get("q", "").strip()
+    due = request.GET.get("due", "").strip()
+    practitioner = request.GET.get("practitioner", "").strip()
+    today = timezone.localdate()
+    if query:
+        follow_ups = follow_ups.filter(
+            Q(patient__patient_number__icontains=query) | Q(patient__first_name__icontains=query)
+            | Q(patient__last_name__icontains=query) | Q(reason__icontains=query)
+        )
+    if due == "overdue":
+        follow_ups = follow_ups.filter(completed_at__isnull=True, due_date__lt=today)
+    elif due == "today":
+        follow_ups = follow_ups.filter(completed_at__isnull=True, due_date=today)
+    elif due == "soon":
+        follow_ups = follow_ups.filter(completed_at__isnull=True, due_date__gt=today, due_date__lte=today + timedelta(days=30))
+    elif due == "upcoming":
+        follow_ups = follow_ups.filter(completed_at__isnull=True, due_date__gt=today + timedelta(days=30))
+    elif due == "completed":
+        follow_ups = follow_ups.filter(completed_at__isnull=False)
+    if practitioner.isdigit():
+        follow_ups = follow_ups.filter(examination__practitioner_id=practitioner)
+    page = Paginator(follow_ups.order_by("due_date"), 20).get_page(request.GET.get("page"))
+    return render(request, "clinical/follow_up_list.html", {
+        "page_obj": page, "query": query, "selected_due": due,
+        "selected_practitioner": practitioner, "practitioners": _clinical_practitioners(), "today": today,
+        "pagination_query": _pagination_query(request),
+    })
 
 
 def _owns_examination(user, examination):
