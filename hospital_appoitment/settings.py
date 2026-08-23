@@ -47,6 +47,7 @@ INSTALLED_APPS = [
     "appointment",
     "visits",
     "clinical",
+    "optical",
     "accounts",
 ]
 if DEBUG:

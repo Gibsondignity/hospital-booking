@@ -1,0 +1,8 @@
+<nav class="optical-nav" aria-label="Optical workspace">
+  <a class="btn btn-secondary" href="{% url 'optical:dashboard' %}">Overview</a>
+  <a class="btn btn-secondary" href="{% url 'optical:order_list' %}">Orders</a>
+  {% if perms.optical.view_frame %}<a class="btn btn-secondary" href="{% url 'optical:frame_list' %}">Frames</a>{% endif %}
+  {% if perms.optical.view_lensproduct %}<a class="btn btn-secondary" href="{% url 'optical:lens_list' %}">Lenses</a>{% endif %}
+  {% if perms.optical.view_inventorymovement %}<a class="btn btn-secondary" href="{% url 'optical:stock_movements' %}">Stock movements</a>{% endif %}
+  {% if perms.optical.view_opticallab %}<a class="btn btn-secondary" href="{% url 'optical:lab_list' %}">Labs</a>{% endif %}
+</nav>

@@ -27,6 +27,7 @@
     <a class="{% if active_tab == 'follow_ups' %}active{% endif %}" href="?tab=follow_ups">Follow-ups</a>
     {% endif %}
     {% if can_view_prescriptions %}<a class="{% if active_tab == 'prescriptions' %}active{% endif %}" href="?tab=prescriptions">Prescriptions</a>{% endif %}
+    {% if can_view_optical %}<a class="{% if active_tab == 'optical' %}active{% endif %}" href="?tab=optical">Optical / Glasses</a>{% endif %}
   </nav>
   {% if active_tab == 'overview' %}
     <div class="grid two-col">
@@ -86,11 +87,14 @@
           <td>
             {% if can_view_clinical_history %}<a href="{% url 'clinical:examination_detail' rx.examination.pk %}" class="btn">View</a>{% endif %}
             {% if perms.clinical.view_finalized_prescription %}<a href="{% url 'clinical:prescription_print' rx.pk %}" class="btn" target="_blank">Print</a>{% endif %}
+            {% if perms.optical.add_opticalorder %}<a href="{% url 'optical:order_create' rx.pk %}" class="btn btn-primary">Create glasses order</a>{% endif %}
           </td>
         </tr>
       {% empty %}<tr><td colspan="5" class="empty">No prescriptions recorded.</td></tr>{% endfor %}
     </tbody></table></div>
     {% else %}<p class="empty">You do not have permission to view finalized prescriptions.</p>{% endif %}
+  {% elif active_tab == 'optical' %}
+    {% if can_view_optical %}<div class="table-wrap"><table class="data-table"><thead><tr><th>Order</th><th>Date</th><th>Prescription</th><th>Frame / lens</th><th>Status</th><th>Expected</th><th>Collection</th><th>Total</th><th></th></tr></thead><tbody>{% for order in optical_orders %}<tr><td class="record-id">{{ order.order_number }}</td><td>{{ order.order_date|date:"d M Y" }}</td><td>{{ order.prescription.prescription_number }}</td><td>{% with item=order.items.all.0 %}{% if item %}{% if item.patient_supplied_frame %}Patient frame{% else %}{{ item.frame.brand }} {{ item.frame.name }}{% endif %}<span class="cell-secondary">{{ item.lens_product.name }}</span>{% else %}—{% endif %}{% endwith %}</td><td><span class="badge {{ order.status }}">{{ order.get_status_display }}</span></td><td>{{ order.expected_ready_date|date:"d M Y"|default:"—" }}</td><td>{{ order.collection_at|date:"d M Y"|default:"—" }}</td><td>GHS {{ order.total }}</td><td><a class="btn btn-secondary btn-sm" href="{% url 'optical:order_detail' order.pk %}">View</a></td></tr>{% empty %}<tr><td colspan="9" class="table-empty-cell"><div class="empty-state"><strong>No optical orders</strong><p>Glasses orders created from finalized prescriptions will appear here.</p></div></td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="empty">You do not have permission to view optical orders.</p>{% endif %}
   {% elif active_tab == 'refractions' %}
     {% if can_view_clinical_history %}
     <div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Visit</th><th>OD final refraction</th><th>OS final refraction</th><th>Final VA</th></tr></thead><tbody>

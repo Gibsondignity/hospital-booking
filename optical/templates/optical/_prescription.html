@@ -1,0 +1,12 @@
+<section class="panel prescription-summary">
+  <div class="prescription-head"><div><h2>{{ prescription.patient.full_name }}</h2><p>{{ prescription.patient.patient_number }} · {{ prescription.prescription_number }} · Issued {{ prescription.issue_date|date:"d M Y" }}</p></div><span class="badge {% if expired %}cancelled{% else %}completed{% endif %}">{% if expired %}Expired{% else %}{{ prescription.lifecycle_status|title }}{% endif %}</span></div>
+  <div class="rx-grid">
+    <div class="rx-label">Value</div><div class="rx-value">OD · Right</div><div class="rx-value">OS · Left</div>
+    <div class="rx-label">Sphere</div><div>{{ prescription.od_sphere|default:"Plano" }}</div><div>{{ prescription.os_sphere|default:"Plano" }}</div>
+    <div class="rx-label">Cylinder</div><div>{{ prescription.od_cylinder|default:"—" }}</div><div>{{ prescription.os_cylinder|default:"—" }}</div>
+    <div class="rx-label">Axis</div><div>{{ prescription.od_axis|default:"—" }}</div><div>{{ prescription.os_axis|default:"—" }}</div>
+    <div class="rx-label">Add</div><div>{{ prescription.od_add|default:"—" }}</div><div>{{ prescription.os_add|default:"—" }}</div>
+    <div class="rx-label">Prism / base</div><div>{{ prescription.od_prism|default:"—" }} {{ prescription.od_base }}</div><div>{{ prescription.os_prism|default:"—" }} {{ prescription.os_base }}</div>
+  </div>
+  <div class="rx-pd"><strong>Type: {{ prescription.get_prescription_type_display }}</strong><strong>Binocular PD: {{ prescription.binocular_pd|default:"—" }} mm</strong><span>OD PD {{ prescription.od_monocular_pd|default:"—" }} · OS PD {{ prescription.os_monocular_pd|default:"—" }}</span></div>
+</section>

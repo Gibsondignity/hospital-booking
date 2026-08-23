@@ -213,6 +213,8 @@
   {% if perms.clinical.view_finalized_prescription and prescription.status != 'draft' %}
   <a href="{% url 'clinical:prescription_print' prescription.pk %}" class="btn" target="_blank">Print prescription</a>
   {% endif %}
+  {% if perms.optical.add_opticalorder and prescription.status == 'active' %}<a href="{% url 'optical:order_create' prescription.pk %}" class="btn btn-primary">Create glasses order</a>{% endif %}
+  {% if perms.optical.view_opticalorder and prescription.optical_orders.exists %}<div class="table-wrap" style="margin-top:14px"><table class="data-table"><thead><tr><th>Related optical order</th><th>Date</th><th>Status</th><th>Total</th><th></th></tr></thead><tbody>{% for order in prescription.optical_orders.all %}<tr><td class="record-id">{{ order.order_number }}</td><td>{{ order.order_date|date:"d M Y" }}</td><td><span class="badge {{ order.status }}">{{ order.get_status_display }}</span></td><td>GHS {{ order.total }}</td><td><a class="btn btn-secondary btn-sm" href="{% url 'optical:order_detail' order.pk %}">View</a></td></tr>{% endfor %}</tbody></table></div>{% endif %}
 </section>
 {% endif %}
 

@@ -11,6 +11,7 @@ urlpatterns = [
     path("appointments/", include("appointment.urls")),
     path("visits/", include("visits.urls")),
     path("clinical/", include("clinical.urls")),
+    path("optical/", include("optical.urls")),
 ]
 
 if settings.DEBUG:
