@@ -6,6 +6,8 @@ from django.utils import timezone
 from clinic.auth import clinic_permission_required
 from clinic.services import log_event
 
+from clinical.models import ClinicalExamination, EyeglassPrescription, FollowUpRecommendation
+
 from .forms import PatientForm, PatientMedicalHistoryForm
 from .models import Patient, PatientMedicalHistory
 
@@ -40,7 +42,22 @@ def patient_detail(request, pk):
     if request.user.has_perm("patients.view_sensitive_history"):
         medical_history = PatientMedicalHistory.objects.filter(patient=patient).first()
     upcoming_appointment = patient.appointments.filter(appointment_date__gte=timezone.localdate(), status__in=["scheduled", "confirmed"]).order_by("appointment_date", "appointment_time").first()
-    return render(request, "patients/detail.html", {"patient": patient, "visits": visits, "appointments": appointments, "last_visit": visits.first(), "upcoming_appointment": upcoming_appointment, "medical_history": medical_history, "active_tab": request.GET.get("tab", "overview")})
+    examinations = ClinicalExamination.objects.filter(patient=patient).select_related("visit", "practitioner").order_by("-examined_at")[:10]
+    prescriptions = EyeglassPrescription.objects.filter(patient=patient).order_by("-issue_date")[:10]
+    follow_ups = FollowUpRecommendation.objects.filter(patient=patient).select_related("examination").order_by("-due_date")[:10]
+    context = {
+        "patient": patient,
+        "visits": visits,
+        "appointments": appointments,
+        "last_visit": visits.first(),
+        "upcoming_appointment": upcoming_appointment,
+        "medical_history": medical_history,
+        "examinations": examinations,
+        "prescriptions": prescriptions,
+        "follow_ups": follow_ups,
+        "active_tab": request.GET.get("tab", "overview"),
+    }
+    return render(request, "patients/detail.html", context)
 
 
 @clinic_permission_required("patients.change_patient")

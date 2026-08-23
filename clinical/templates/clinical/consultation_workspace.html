@@ -1,0 +1,529 @@
+{% extends "dashboard/base.html" %}
+{% load static %}
+{% block extra_css %}
+<style>
+  .clinical-tabs{display:flex;gap:4px;border-bottom:2px solid var(--line);margin-bottom:16px;overflow-x:auto;flex-wrap:nowrap}
+  .clinical-tabs .tab-btn{padding:10px 16px;border:none;background:none;color:var(--muted);cursor:pointer;font-size:13px;font-weight:600;white-space:nowrap;border-bottom:3px solid transparent;margin-bottom:-2px}
+  .clinical-tabs .tab-btn.active{color:var(--teal);border-bottom-color:var(--teal)}
+  .clinical-tabs .tab-btn:hover{color:var(--ink)}
+  .tab-panel{display:none}.tab-panel.active{display:block}
+  .eye-table{width:100%;border-collapse:collapse}
+  .eye-table th,.eye-table td{padding:8px;border:1px solid var(--line);text-align:left}
+  .eye-table th{background:var(--paper);font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+  .eye-table td:first-child{font-weight:600;width:160px;background:#fafcfe}
+  .eye-table input,.eye-table select,.eye-table textarea{width:100%;border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:inherit;background:#fff}
+  .eye-table textarea{resize:vertical}
+  .readonly-field{background:var(--paper)!important;color:var(--muted)!important;padding:6px 8px;border-radius:6px;border:1px solid var(--line)}
+  .context-bar{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:16px}
+  .context-item .muted{font-size:11px;text-transform:uppercase;letter-spacing:.04em}
+  .context-item strong{display:block;font-size:14px;margin-top:2px}
+  .status-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+  .badge{display:inline-block;padding:4px 10px;border-radius:20px;font-size:12px;font-weight:600}
+  .badge-draft{background:#fff3cd;color:#856404}
+  .badge-in_progress{background:#d1ecf1;color:#0c5460}
+  .badge-finalized{background:#d4edda;color:#155724}
+  .section-title{font-size:16px;margin:0 0 12px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+  .two-eye{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .eye-card{background:var(--white);border:1px solid var(--line);border-radius:var(--radius);padding:14px}
+  .eye-card h4{margin:0 0 10px;font-size:14px;color:var(--teal)}
+  .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .form-grid .full{grid-column:1/-1}
+  .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}
+  .btn-danger{background:var(--danger);border-color:var(--danger);color:#fff}
+  .review-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .review-block{padding:12px;background:var(--paper);border-radius:8px}
+  .review-block h4{margin:0 0 8px;font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+  @media(max-width:768px){
+    .two-eye{grid-template-columns:1fr}
+    .form-grid{grid-template-columns:1fr}
+    .review-grid{grid-template-columns:1fr}
+    .context-bar{grid-template-columns:1fr 1fr}
+    .main{padding:16px}
+    .eye-table{font-size:12px}
+    .eye-table th,.eye-table td{padding:6px 4px}
+  }
+</style>
+{% endblock %}
+
+{% block page_title %}{{ page_title }} · {{ patient.full_name }}{% endblock %}
+{% block content %}
+<section class="panel" style="padding:0;overflow:hidden">
+  <div style="padding:16px 18px;background:linear-gradient(135deg,var(--navy),#1a3a55);color:#fff">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+      <div>
+        <h2 style="margin:0;font-size:18px">{{ patient.full_name }}</h2>
+        <span style="font-size:12px;opacity:.85">{{ patient.patient_number }} · Age {{ patient.age }} · {{ patient.get_gender_display }}</span>
+      </div>
+      <div class="status-bar" style="margin:0">
+        <span class="badge badge-{{ examination.status }}">{{ examination.get_status_display }}</span>
+        <span style="font-size:12px;opacity:.85">Visit {{ visit.visit_number }}</span>
+      </div>
+    </div>
+  </div>
+  <div class="context-bar" style="padding:14px 18px;border-top:1px solid var(--line)">
+    <div class="context-item"><span class="muted">Phone</span><strong>{{ patient.phone }}</strong></div>
+    <div class="context-item"><span class="muted">Visit type</span><strong>{{ visit.get_visit_type_display }}</strong></div>
+    <div class="context-item"><span class="muted">Practitioner</span><strong>{% if visit.practitioner %}{{ visit.practitioner.get_full_name|default:visit.practitioner.username }}{% else %}Unassigned{% endif %}</strong></div>
+    <div class="context-item"><span class="muted">Arrival</span><strong>{{ visit.checked_in_at|time:"H:i" }}</strong></div>
+    {% if visit.appointment %}
+    <div class="context-item"><span class="muted">Appointment</span><strong>{{ visit.appointment.get_appointment_type_display }} · {{ visit.appointment.appointment_time|time:"H:i" }}</strong></div>
+    {% endif %}
+    {% if examination.consultation_started_at %}
+    <div class="context-item"><span class="muted">Consultation started</span><strong>{{ examination.consultation_started_at|time:"H:i" }}</strong></div>
+    {% endif %}
+  </div>
+</section>
+
+{% if patient_context.history %}
+<section class="panel" style="margin-bottom:16px">
+  <h3 class="section-title">Medical history summary</h3>
+  <div class="form-grid">
+    <div><strong>Allergies:</strong> {{ patient_context.history.allergies|default:"None" }}</div>
+    <div><strong>Conditions:</strong> {{ patient_context.history.existing_conditions|default:"None" }}</div>
+    <div><strong>Diabetes:</strong> {% if patient_context.history.has_diabetes %}Yes{% else %}No{% endif %}</div>
+    <div><strong>Hypertension:</strong> {% if patient_context.history.has_hypertension %}Yes{% else %}No{% endif %}</div>
+    <div><strong>Previous eye surgery:</strong> {{ patient_context.history.previous_eye_surgery|default:"None" }}</div>
+    <div><strong>Family eye disease:</strong> {{ patient_context.history.family_eye_disease_history|default:"None" }}</div>
+  </div>
+</section>
+{% endif %}
+
+{% if messages %}
+{% for message in messages %}
+<div class="alert {{ message.tags }}">{{ message }}</div>
+{% endfor %}
+{% endif %}
+
+<div class="clinical-tabs" role="tablist">
+  <button class="tab-btn active" data-tab="history" role="tab">Complaint & History</button>
+  <button class="tab-btn" data-tab="visual_acuity" role="tab">Visual Acuity</button>
+  <button class="tab-btn" data-tab="refraction" role="tab">Refraction</button>
+  <button class="tab-btn" data-tab="measurements" role="tab">Measurements & IOP</button>
+  <button class="tab-btn" data-tab="findings" role="tab">Eye Findings</button>
+  <button class="tab-btn" data-tab="diagnosis" role="tab">Diagnosis</button>
+  <button class="tab-btn" data-tab="assessment" role="tab">Assessment</button>
+  <button class="tab-btn" data-tab="prescription" role="tab">Prescription</button>
+  <button class="tab-btn" data-tab="follow_up" role="tab">Follow-up & Referral</button>
+  <button class="tab-btn" data-tab="review" role="tab">Review & Finalize</button>
+</div>
+
+<div class="tab-panels">
+  <!-- History -->
+  <div id="tab-history" class="tab-panel active">
+    <section class="panel">
+      <h3 class="section-title">Complaint & History</h3>
+      <form method="post">{% csrf_token %}<input type="hidden" name="section" value="history">
+        <div class="form-grid">
+          <div><label>Chief complaint</label>{{ history_form.chief_complaint }}</div>
+          <div><label>Duration</label>{{ history_form.complaint_duration }}</div>
+          <div><label>Affected eye</label>{{ history_form.affected_eye }}</div>
+          <div class="full"><label>History of presenting complaint</label>{{ history_form.presenting_history }}</div>
+          <div><label>Previous spectacles</label>{{ history_form.previous_spectacle_use }}</div>
+          <div><label>Contact lens use</label>{{ history_form.contact_lens_use }}</div>
+          <div><label>Previous eye condition</label>{{ history_form.previous_eye_condition }}</div>
+          <div><label>Previous eye surgery</label>{{ history_form.previous_eye_surgery }}</div>
+          <div><label>Eye trauma</label>{{ history_form.previous_eye_trauma }}</div>
+          <div><label>Current eye medication</label>{{ history_form.current_eye_medication }}</div>
+          <div><label>General medication</label>{{ history_form.general_medication }}</div>
+          <div><label>Systemic illness</label>{{ history_form.systemic_illness }}</div>
+          <div><label>Family ocular history</label>{{ history_form.family_ocular_history }}</div>
+          <div class="full"><label>Additional history</label>{{ history_form.additional_history }}</div>
+        </div>
+        <div class="actions">{% if can_edit %}<button type="submit" class="btn btn-primary">Save history</button>{% endif %}</div>
+      </form>
+    </section>
+  </div>
+
+  <!-- Visual Acuity -->
+  <div id="tab-visual_acuity" class="tab-panel">
+    <section class="panel">
+      <h3 class="section-title">Visual acuity</h3>
+      <form method="post">{% csrf_token %}<input type="hidden" name="section" value="visual_acuity">
+        <div style="overflow-x:auto">
+        <table class="eye-table">
+          <thead><tr><th>Measurement</th><th style="width:140px">OD · Right eye</th><th style="width:140px">OS · Left eye</th><th>OU · Both eyes</th></tr></thead>
+          <tbody>
+            <tr><td>Unaided distance</td><td>{{ visual_acuity_form.od_distance_unaided }}</td><td>{{ visual_acuity_form.os_distance_unaided }}</td><td>{{ visual_acuity_form.ou_distance }}</td></tr>
+            <tr><td>Aided / presenting</td><td>{{ visual_acuity_form.od_distance_aided }}</td><td>{{ visual_acuity_form.os_distance_aided }}</td><td></td></tr>
+            <tr><td>Pinhole</td><td>{{ visual_acuity_form.od_distance_pinhole }}</td><td>{{ visual_acuity_form.os_distance_pinhole }}</td><td></td></tr>
+            <tr><td>Unaided near</td><td>{{ visual_acuity_form.od_near_unaided }}</td><td>{{ visual_acuity_form.os_near_unaided }}</td><td>{{ visual_acuity_form.ou_near }}</td></tr>
+            <tr><td>Aided near</td><td>{{ visual_acuity_form.od_near_aided }}</td><td>{{ visual_acuity_form.os_near_aided }}</td><td></td></tr>
+          </tbody>
+        </table>
+        </div>
+        <div style="margin-top:12px"><label>Notes</label>{{ visual_acuity_form.notes }}</div>
+        <div class="actions">{% if can_edit %}<button type="submit" class="btn btn-primary">Save visual acuity</button>{% endif %}</div>
+      </form>
+    </section>
+  </div>
+
+  <!-- Refraction -->
+  <div id="tab-refraction" class="tab-panel">
+    <section class="panel">
+      <h3 class="section-title">Objective refraction</h3>
+      <form method="post">{% csrf_token %}<input type="hidden" name="section" value="refraction_objective">
+        <div style="overflow-x:auto">
+        <table class="eye-table">
+          <thead><tr><th>Field</th><th>OD</th><th>OS</th></tr></thead>
+          <tbody>
+            <tr><td>Sphere</td><td>{{ refraction_objective_form.od_sphere }}</td><td>{{ refraction_objective_form.os_sphere }}</td></tr>
+            <tr><td>Cylinder</td><td>{{ refraction_objective_form.od_cylinder }}</td><td>{{ refraction_objective_form.os_cylinder }}</td></tr>
+            <tr><td>Axis</td><td>{{ refraction_objective_form.od_axis }}</td><td>{{ refraction_objective_form.os_axis }}</td></tr>
+            <tr><td>Add</td><td>{{ refraction_objective_form.od_add }}</td><td>{{ refraction_objective_form.os_add }}</td></tr>
+            <tr><td>Prism</td><td>{{ refraction_objective_form.od_prism }}</td><td>{{ refraction_objective_form.os_prism }}</td></tr>
+            <tr><td>Base</td><td>{{ refraction_objective_form.od_base }}</td><td>{{ refraction_objective_form.os_base }}</td></tr>
+            <tr><td>Visual acuity</td><td>{{ refraction_objective_form.od_visual_acuity }}</td><td>{{ refraction_objective_form.os_visual_acuity }}</td></tr>
+          </tbody>
+        </table>
+        </div>
+        <div style="margin-top:12px"><label>Notes</label>{{ refraction_objective_form.notes }}</div>
+        <div class="actions">{% if can_edit %}<button type="submit" class="btn btn-primary">Save objective refraction</button>{% endif %}</div>
+      </form>
+    </section>
+    <section class="panel" style="margin-top:16px">
+      <h3 class="section-title">Subjective / final refraction</h3>
+      <form method="post">{% csrf_token %}<input type="hidden" name="section" value="refraction_subjective">
+        <div style="overflow-x:auto">
+        <table class="eye-table">
+          <thead><tr><th>Field</th><th>OD</th><th>OS</th></tr></thead>
+          <tbody>
+            <tr><td>Sphere</td><td>{{ refraction_subjective_form.od_sphere }}</td><td>{{ refraction_subjective_form.os_sphere }}</td></tr>
+            <tr><td>Cylinder</td><td>{{ refraction_subjective_form.od_cylinder }}</td><td>{{ refraction_subjective_form.os_cylinder }}</td></tr>
+            <tr><td>Axis</td><td>{{ refraction_subjective_form.od_axis }}</td><td>{{ refraction_subjective_form.os_axis }}</td></tr>
+            <tr><td>Add</td><td>{{ refraction_subjective_form.od_add }}</td><td>{{ refraction_subjective_form.os_add }}</td></tr>
+            <tr><td>Prism</td><td>{{ refraction_subjective_form.od_prism }}</td><td>{{ refraction_subjective_form.os_prism }}</td></tr>
+            <tr><td>Base</td><td>{{ refraction_subjective_form.od_base }}</td><td>{{ refraction_subjective_form.os_base }}</td></tr>
+            <tr><td>Visual acuity</td><td>{{ refraction_subjective_form.od_visual_acuity }}</td><td>{{ refraction_subjective_form.os_visual_acuity }}</td></tr>
+          </tbody>
+        </table>
+        </div>
+        <div style="margin-top:12px"><label>Notes</label>{{ refraction_subjective_form.notes }}</div>
+        <div class="actions">{% if can_edit %}<button type="submit" class="btn btn-primary">Save subjective refraction</button>{% endif %}</div>
+      </form>
+    </section>
+  </div>
+
+  <!-- Measurements & IOP -->
+  <div id="tab-measurements" class="tab-panel">
+    <section class="panel">
+      <h3 class="section-title">Intraocular pressure (IOP)</h3>
+      <form method="post">{% csrf_token %}<input type="hidden" name="section" value="measurements">
+        <div style="overflow-x:auto">
+        <table class="eye-table">
+          <thead><tr><th>Field</th><th>OD</th><th>OS</th></tr></thead>
+          <tbody>
+            <tr><td>Pressure (mmHg)</td><td>{{ measurements_form.od_iop }}</td><td>{{ measurements_form.os_iop }}</td></tr>
+            <tr><td>Method</td><td colspan="2">{{ measurements_form.iop_method }}</td></tr>
+            <tr><td>Time</td><td colspan="2">{{ measurements_form.iop_measured_at }}</td></tr>
+            <tr><td>IOP notes</td><td colspan="2">{{ measurements_form.iop_notes }}</td></tr>
+          </tbody>
+        </table>
+        </div>
+        <h4 class="section-title" style="margin-top:20px;font-size:14px">Additional measurements</h4>
+        <div class="form-grid">
+          <div><label>Binocular PD</label>{{ measurements_form.binocular_pd }}</div>
+          <div><label>OD monocular PD</label>{{ measurements_form.od_monocular_pd }}</div>
+          <div><label>OS monocular PD</label>{{ measurements_form.os_monocular_pd }}</div>
+          <div><label>OD colour vision</label>{{ measurements_form.od_colour_vision }}</div>
+          <div><label>OS colour vision</label>{{ measurements_form.os_colour_vision }}</div>
+          <div><label>OD pupil findings</label>{{ measurements_form.od_pupil_findings }}</div>
+          <div><label>OS pupil findings</label>{{ measurements_form.os_pupil_findings }}</div>
+          <div><label>OD EOM</label>{{ measurements_form.od_extraocular_movements }}</div>
+          <div><label>OS EOM</label>{{ measurements_form.os_extraocular_movements }}</div>
+          <div><label>OD K1</label>{{ measurements_form.od_k1 }}</div>
+          <div><label>OD K1 axis</label>{{ measurements_form.od_k1_axis }}</div>
+          <div><label>OD K2</label>{{ measurements_form.od_k2 }}</div>
+          <div><label>OD K2 axis</label>{{ measurements_form.od_k2_axis }}</div>
+          <div><label>OS K1</label>{{ measurements_form.os_k1 }}</div>
+          <div><label>OS K1 axis</label>{{ measurements_form.os_k1_axis }}</div>
+          <div><label>OS K2</label>{{ measurements_form.os_k2 }}</div>
+          <div><label>OS K2 axis</label>{{ measurements_form.os_k2_axis }}</div>
+        </div>
+        <div class="actions">{% if can_edit %}<button type="submit" class="btn btn-primary">Save measurements</button>{% endif %}</div>
+      </form>
+    </section>
+  </div>
+
+  <!-- Eye Findings -->
+  <div id="tab-findings" class="tab-panel">
+    <div class="two-eye">
+      <section class="panel">
+        <h3 class="section-title">Anterior segment · OD</h3>
+        <form method="post">{% csrf_token %}<input type="hidden" name="section" value="findings_od">
+          <div class="form-grid">
+            <div><label>Eyelids</label>{{ findings_od_form.eyelids }}</div>
+            <div><label>Lashes</label>{{ findings_od_form.lashes }}</div>
+            <div class="full"><label>Conjunctiva</label>{{ findings_od_form.conjunctiva }}</div>
+            <div class="full"><label>Cornea</label>{{ findings_od_form.cornea }}</div>
+            <div class="full"><label>Anterior chamber</label>{{ findings_od_form.anterior_chamber }}</div>
+            <div><label>Iris</label>{{ findings_od_form.iris }}</div>
+            <div><label>Pupil</label>{{ findings_od_form.pupil }}</div>
+            <div class="full"><label>Lens</label>{{ findings_od_form.lens }}</div>
+            <div><label>Normal?</label>{{ findings_od_form.anterior_normal }}</div>
+            <div class="full"><label>Slit lamp findings</label>{{ findings_od_form.slit_lamp_findings }}</div>
+          </div>
+          <div class="actions">{% if can_edit %}<button type="submit" class="btn btn-primary">Save OD findings</button>{% endif %}</div>
+        </form>
+      </section>
+      <section class="panel">
+        <h3 class="section-title">Anterior segment · OS</h3>
+        <form method="post">{% csrf_token %}<input type="hidden" name="section" value="findings_os">
+          <div class="form-grid">
+            <div><label>Eyelids</label>{{ findings_os_form.eyelids }}</div>
+            <div><label>Lashes</label>{{ findings_os_form.lashes }}</div>
+            <div class="full"><label>Conjunctiva</label>{{ findings_os_form.conjunctiva }}</div>
+            <div class="full"><label>Cornea</label>{{ findings_os_form.cornea }}</div>
+            <div class="full"><label>Anterior chamber</label>{{ findings_os_form.anterior_chamber }}</div>
+            <div><label>Iris</label>{{ findings_os_form.iris }}</div>
+            <div><label>Pupil</label>{{ findings_os_form.pupil }}</div>
+            <div class="full"><label>Lens</label>{{ findings_os_form.lens }}</div>
+            <div><label>Normal?</label>{{ findings_os_form.anterior_normal }}</div>
+            <div class="full"><label>Slit lamp findings</label>{{ findings_os_form.slit_lamp_findings }}</div>
+          </div>
+          <div class="actions">{% if can_edit %}<button type="submit" class="btn btn-primary">Save OS findings</button>{% endif %}</div>
+        </form>
+      </section>
+    </div>
+    <section class="panel" style="margin-top:16px">
+      <h3 class="section-title">Posterior / fundus examination</h3>
+      <div class="two-eye">
+        <div>
+          <h4 style="margin:0 0 8px;color:var(--teal)">OD</h4>
+          <div class="form-grid">
+            <div><label>Optic disc</label>{{ findings_od_form.optic_disc }}</div>
+            <div><label>Cup-to-disc ratio</label>{{ findings_od_form.cup_disc_ratio }}</div>
+            <div><label>Macula</label>{{ findings_od_form.macula }}</div>
+            <div><label>Vessels</label>{{ findings_od_form.vessels }}</div>
+            <div><label>Retina</label>{{ findings_od_form.retina }}</div>
+            <div><label>Vitreous</label>{{ findings_od_form.vitreous }}</div>
+            <div><label>Normal?</label>{{ findings_od_form.posterior_normal }}</div>
+          </div>
+        </div>
+        <div>
+          <h4 style="margin:0 0 8px;color:var(--teal)">OS</h4>
+          <div class="form-grid">
+            <div><label>Optic disc</label>{{ findings_os_form.optic_disc }}</div>
+            <div><label>Cup-to-disc ratio</label>{{ findings_os_form.cup_disc_ratio }}</div>
+            <div><label>Macula</label>{{ findings_os_form.macula }}</div>
+            <div><label>Vessels</label>{{ findings_os_form.vessels }}</div>
+            <div><label>Retina</label>{{ findings_os_form.retina }}</div>
+            <div><label>Vitreous</label>{{ findings_os_form.vitreous }}</div>
+            <div><label>Normal?</label>{{ findings_os_form.posterior_normal }}</div>
+          </div>
+        </div>
+      </div>
+      <div style="margin-top:12px"><label>Fundus notes</label>{{ findings_od_form.fundus_notes }}</div>
+    </section>
+  </div>
+
+  <!-- Diagnosis -->
+  <div id="tab-diagnosis" class="tab-panel">
+    <section class="panel">
+      <h3 class="section-title">Diagnoses</h3>
+      {% if diagnoses %}
+      <div style="overflow-x:auto">
+      <table class="eye-table">
+        <thead><tr><th>Diagnosis</th><th>Primary</th><th>Notes</th><th></th></tr></thead>
+        <tbody>
+          {% for diag in diagnoses %}
+          <tr>
+            <td>{{ diag.diagnosis.name }}</td>
+            <td>{% if diag.is_primary %}<strong>Primary</strong>{% endif %}</td>
+            <td>{{ diag.notes|default:"" }}</td>
+            <td>{% if can_edit %}<form method="post" style="display:inline">{% csrf_token %}<input type="hidden" name="section" value="diagnoses">{{ diagnosis_formset.management_form }}<input type="hidden" name="diagnoses-{{ forloop.counter0 }}-id" value="{{ diag.id }}"><input type="hidden" name="diagnoses-{{ forloop.counter0 }}-diagnosis" value="{{ diag.diagnosis.id }}"><input type="hidden" name="diagnoses-{{ forloop.counter0 }}-is_primary" value=""><input type="hidden" name="diagnoses-{{ forloop.counter0 }}-DELETE" value="on"><button type="submit" class="btn btn-danger" style="padding:4px 8px;font-size:12px">Remove</button></form>{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% else %}
+      <p class="muted">No diagnoses recorded yet.</p>
+      {% endif %}
+      {% if can_edit %}
+      <form method="post" style="margin-top:16px">{% csrf_token %}<input type="hidden" name="section" value="diagnoses">
+        {{ diagnosis_formset.management_form }}
+        <div style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap">
+          <div style="flex:1;min-width:200px"><label>Add diagnosis</label><select name="diagnoses-__prefix__-diagnosis" class="form-control"><option value="">Select diagnosis</option>{% for diag in all_diagnoses %}<option value="{{ diag.id }}">{{ diag.name }}</option>{% endfor %}</select></div>
+          <div style="flex:1;min-width:200px"><label>Notes</label><input type="text" name="diagnoses-__prefix__-notes" class="form-control"></div>
+          <div><label><input type="checkbox" name="diagnoses-__prefix__-is_primary" checked> Primary</label></div>
+          <button type="submit" class="btn btn-primary">Add diagnosis</button>
+        </div>
+      </form>
+      {% endif %}
+    </section>
+  </div>
+
+  <!-- Assessment -->
+  <div id="tab-assessment" class="tab-panel">
+    <section class="panel">
+      <h3 class="section-title">Assessment & clinical notes</h3>
+      <form method="post">{% csrf_token %}<input type="hidden" name="section" value="assessment">
+        <div class="form-grid">
+          <div class="full"><label>Clinical assessment</label>{{ assessment_form.clinical_assessment }}</div>
+          <div class="full"><label>Clinical impression</label>{{ assessment_form.clinical_impression }}</div>
+          <div class="full"><label>Clinical notes</label>{{ assessment_form.clinical_notes }}</div>
+          <div class="full"><label>Practitioner comments</label>{{ assessment_form.practitioner_comments }}</div>
+        </div>
+        <h4 class="section-title" style="margin-top:20px;font-size:14px">Referral</h4>
+        <div class="form-grid">
+          <div><label>Referral required</label>{{ assessment_form.referral_required }}</div>
+          <div><label>Referred to</label>{{ assessment_form.referred_to }}</div>
+          <div><label>Facility</label>{{ assessment_form.referral_facility }}</div>
+          <div><label>Urgency</label>{{ assessment_form.referral_urgency }}</div>
+          <div class="full"><label>Reason</label>{{ assessment_form.referral_reason }}</div>
+          <div class="full"><label>Notes</label>{{ assessment_form.referral_notes }}</div>
+        </div>
+        <div class="actions">{% if can_edit %}<button type="submit" class="btn btn-primary">Save assessment</button>{% endif %}</div>
+      </form>
+    </section>
+  </div>
+
+  <!-- Prescription -->
+  <div id="tab-prescription" class="tab-panel">
+    <section class="panel">
+      <h3 class="section-title">Eyeglass prescription</h3>
+      {% if previous_prescription %}
+      <div style="background:var(--teal-soft,#e6f4f5);padding:12px;border-radius:8px;margin-bottom:16px">
+        <strong>Previous prescription:</strong> {{ previous_prescription.prescription_number }} · Issued {{ previous_prescription.issue_date|date:"d M Y" }} · Expires {{ previous_prescription.valid_until|date:"d M Y" }}
+        <br><span class="muted">OD: {{ previous_prescription.od_sphere }} / {{ previous_prescription.od_cylinder }} x {{ previous_prescription.od_axis }} · OS: {{ previous_prescription.os_sphere }} / {{ previous_prescription.os_cylinder }} x {{ previous_prescription.os_axis }}</span>
+      </div>
+      {% endif %}
+      <form method="post">{% csrf_token %}<input type="hidden" name="section" value="prescription">
+        <div class="form-grid">
+          <div><label>Type</label>{{ prescription_form.prescription_type }}</div>
+          <div><label>Issue date</label>{{ prescription_form.issue_date }}</div>
+          <div><label>Expiry date</label>{{ prescription_form.valid_until }}</div>
+          <div><label>Binocular PD</label>{{ prescription_form.binocular_pd }}</div>
+          <div><label>OD monocular PD</label>{{ prescription_form.od_monocular_pd }}</div>
+          <div><label>OS monocular PD</label>{{ prescription_form.os_monocular_pd }}</div>
+        </div>
+        <h4 class="section-title" style="margin-top:20px;font-size:14px">OD · Right eye</h4>
+        <div style="overflow-x:auto">
+        <table class="eye-table">
+          <thead><tr><th>Sphere</th><th>Cylinder</th><th>Axis</th><th>Add</th><th>Prism</th><th>Base</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>{{ prescription_form.od_sphere }}</td>
+              <td>{{ prescription_form.od_cylinder }}</td>
+              <td>{{ prescription_form.od_axis }}</td>
+              <td>{{ prescription_form.od_add }}</td>
+              <td>{{ prescription_form.od_prism }}</td>
+              <td>{{ prescription_form.od_base }}</td>
+            </tr>
+          </tbody>
+        </table>
+        </div>
+        <h4 class="section-title" style="margin-top:20px;font-size:14px">OS · Left eye</h4>
+        <div style="overflow-x:auto">
+        <table class="eye-table">
+          <thead><tr><th>Sphere</th><th>Cylinder</th><th>Axis</th><th>Add</th><th>Prism</th><th>Base</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>{{ prescription_form.os_sphere }}</td>
+              <td>{{ prescription_form.os_cylinder }}</td>
+              <td>{{ prescription_form.os_axis }}</td>
+              <td>{{ prescription_form.os_add }}</td>
+              <td>{{ prescription_form.os_prism }}</td>
+              <td>{{ prescription_form.os_base }}</td>
+            </tr>
+          </tbody>
+        </table>
+        </div>
+        <div style="margin-top:12px"><label>Notes</label>{{ prescription_form.notes }}</div>
+        {% if prescription_form.valid_until.value %}
+        <p class="muted" style="margin-top:8px;font-size:12px">Default validity applied: expires {{ prescription_form.valid_until.value|date:"d M Y" }} (based on clinic configuration).</p>
+        {% endif %}
+        <div class="actions">{% if can_edit %}<button type="submit" class="btn btn-primary">Save prescription</button>{% endif %}</div>
+      </form>
+    </section>
+  </div>
+
+  <!-- Follow-up & Referral -->
+  <div id="tab-follow_up" class="tab-panel">
+    <section class="panel">
+      <h3 class="section-title">Follow-up recommendation</h3>
+      <form method="post">{% csrf_token %}<input type="hidden" name="section" value="follow_up">
+        <div class="form-grid">
+          <div><label>Required</label>{{ follow_up_form.required }}</div>
+          <div><label>Due date</label>{{ follow_up_form.due_date }}</div>
+          <div><label>Interval (days)</label>{{ follow_up_form.interval_days }}</div>
+          <div><label>Reason</label>{{ follow_up_form.reason }}</div>
+          <div class="full"><label>Notes</label>{{ follow_up_form.notes }}</div>
+        </div>
+        <div class="actions">
+          {% if can_edit %}<button type="submit" class="btn btn-primary">Save follow-up</button>{% endif %}
+          {% if follow_up.required and follow_up.due_date %}
+          <button type="submit" name="section" value="create_follow_up_appointment" class="btn">Create appointment from follow-up</button>
+          {% endif %}
+        </div>
+      </form>
+    </section>
+  </div>
+
+  <!-- Review & Finalize -->
+  <div id="tab-review" class="tab-panel">
+    <section class="panel">
+      <h3 class="section-title">Review & finalize</h3>
+      <div class="review-grid">
+        <div class="review-block">
+          <h4>Patient</h4>
+          <p><strong>{{ patient.full_name }}</strong> · {{ patient.patient_number }} · {{ patient.age }} years · {{ patient.get_gender_display }}</p>
+        </div>
+        <div class="review-block">
+          <h4>Visit</h4>
+          <p><strong>{{ visit.visit_number }}</strong> · {{ visit.get_visit_type_display }} · {{ visit.get_status_display }}</p>
+        </div>
+        <div class="review-block">
+          <h4>Chief complaint</h4>
+          <p>{{ examination.chief_complaint|default:"Not recorded" }}</p>
+        </div>
+        <div class="review-block">
+          <h4>Primary diagnosis</h4>
+          <p>{% for diag in diagnoses %}{% if diag.is_primary %}{{ diag.diagnosis.name }}{% endif %}{% empty %}None recorded{% endfor %}</p>
+        </div>
+        <div class="review-block">
+          <h4>Prescription</h4>
+          <p>{% if prescription %}{{ prescription.prescription_number }} · {{ prescription.get_status_display }} · Expires {{ prescription.valid_until|date:"d M Y" }}{% else %}No prescription{% endif %}</p>
+        </div>
+        <div class="review-block">
+          <h4>Follow-up</h4>
+          <p>{% if follow_up.required %}Due {{ follow_up.due_date|date:"d M Y" }} · {{ follow_up.reason|default:"No reason" }}{% else %}Not required{% endif %}</p>
+        </div>
+      </div>
+      <div class="actions">
+        {% if can_edit and not is_finalized %}
+        <form method="post" style="display:inline">{% csrf_token %}<input type="hidden" name="section" value="draft"><button type="submit" class="btn">Save draft</button></form>
+        {% endif %}
+        {% if can_finalize %}
+        <form method="post" style="display:inline" onsubmit="return confirm('Finalize this examination? This will lock normal editing.')">{% csrf_token %}<input type="hidden" name="section" value="finalize"><button type="submit" class="btn btn-primary">Finalize examination</button></form>
+        {% endif %}
+        {% if can_complete %}
+        <form method="post" style="display:inline" onsubmit="return confirm('Complete this visit?')">{% csrf_token %}<input type="hidden" name="section" value="complete_visit"><button type="submit" class="btn">Complete visit</button></form>
+        {% endif %}
+        {% if can_amend %}
+        <form method="post" style="display:inline">{% csrf_token %}<input type="hidden" name="section" value="amend"><input type="text" name="reason" placeholder="Amendment reason" class="form-control" style="width:240px;display:inline-block" required><button type="submit" class="btn">Amend finalized examination</button></form>
+        {% endif %}
+        {% if is_finalized and examination.practitioner_id %}
+        <a href="{% url 'clinical:examination_detail' examination.pk %}" class="btn">View finalized examination</a>
+        {% endif %}
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+(function(){
+  var tabs=document.querySelectorAll('.clinical-tabs .tab-btn');
+  var panels=document.querySelectorAll('.tab-panel');
+  tabs.forEach(function(btn){
+    btn.addEventListener('click',function(){
+      var target=this.getAttribute('data-tab');
+      tabs.forEach(function(b){b.classList.remove('active')});
+      panels.forEach(function(p){p.classList.remove('active')});
+      this.classList.add('active');
+      document.getElementById('tab-'+target).classList.add('active');
+    });
+  });
+})();
+</script>
+{% endblock %}

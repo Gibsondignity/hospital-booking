@@ -72,10 +72,17 @@ class PatientViewTests(ClinicTestCase):
 
     def test_profile_shows_overview_and_history_tabs(self):
         patient = self.make_patient()
-        self.client.force_login(self.receptionist)
+        self.client.force_login(self.clinician)
         response = self.client.get(reverse("patients:detail", args=[patient.pk]))
         self.assertContains(response, patient.patient_number)
         self.assertContains(response, "Eye examinations")
+
+    def test_receptionist_does_not_see_clinical_tabs(self):
+        patient = self.make_patient()
+        self.client.force_login(self.receptionist)
+        response = self.client.get(reverse("patients:detail", args=[patient.pk]))
+        self.assertContains(response, patient.patient_number)
+        self.assertNotContains(response, "Eye examinations")
 
     def test_receptionist_cannot_access_medical_history(self):
         patient = self.make_patient()

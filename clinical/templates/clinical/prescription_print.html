@@ -1,0 +1,93 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Prescription · {{ prescription.prescription_number }}</title>
+  <style>
+    @page { size: A4; margin: 20mm; }
+    * { box-sizing: border-box; }
+    body { font: 13px/1.5 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; color: #1a1a1a; max-width: 800px; margin: 0 auto; padding: 20px; }
+    .brand { text-align: center; margin-bottom: 24px; }
+    .brand img { max-height: 60px; }
+    .brand h1 { margin: 8px 0 4px; font-size: 20px; }
+    .brand p { margin: 0; color: #555; font-size: 12px; }
+    .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 24px; margin-bottom: 20px; padding-bottom: 16px; border-bottom: 2px solid #eee; }
+    .meta div { font-size: 13px; }
+    .meta strong { display: block; font-size: 11px; color: #666; text-transform: uppercase; letter-spacing: .04em; }
+    h2 { font-size: 16px; margin: 20px 0 8px; padding-bottom: 4px; border-bottom: 1px solid #ddd; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
+    th, td { padding: 8px 10px; border: 1px solid #ddd; text-align: left; font-size: 13px; }
+    th { background: #f5f5f5; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+    .signature { margin-top: 40px; display: grid; grid-template-columns: 1fr 1fr; gap: 40px; }
+    .signature div { border-top: 1px solid #333; padding-top: 8px; font-size: 12px; }
+    .no-print { display: none; }
+    @media print {
+      body { padding: 0; }
+      .no-print { display: none !important; }
+      .signature { page-break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <div class="brand">
+    {% if clinic.logo %}
+    <img src="{{ clinic.logo.url }}" alt="{{ clinic.name }}">
+    {% endif %}
+    <h1>{{ clinic.name|default:"Eye Clinic" }}</h1>
+    <p>{{ clinic.address|default:"" }}</p>
+    <p>{% if clinic.phone %}Tel: {{ clinic.phone }} · {% endif %}{% if clinic.email %}{{ clinic.email }}{% endif %}</p>
+  </div>
+
+  <div class="meta">
+    <div><strong>Patient</strong>{{ patient.full_name }} ({{ patient.patient_number }})</div>
+    <div><strong>Prescription date</strong>{{ prescription.issue_date|date:"d M Y" }}</div>
+    <div><strong>Type</strong>{{ prescription.get_prescription_type_display }}</div>
+    <div><strong>Expires</strong>{{ prescription.valid_until|date:"d M Y" }}</div>
+  </div>
+
+  <h2>Prescription</h2>
+  <table>
+    <thead>
+      <tr><th></th><th>OD · Right eye</th><th>OS · Left eye</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Sphere</td><td>{{ prescription.od_sphere|default:"—" }}</td><td>{{ prescription.os_sphere|default:"—" }}</td></tr>
+      <tr><td>Cylinder</td><td>{{ prescription.od_cylinder|default:"—" }}</td><td>{{ prescription.os_cylinder|default:"—" }}</td></tr>
+      <tr><td>Axis</td><td>{% if prescription.od_axis %}{{ prescription.od_axis }}°{% else %}—{% endif %}</td><td>{% if prescription.os_axis %}{{ prescription.os_axis }}°{% else %}—{% endif %}</td></tr>
+      <tr><td>Add</td><td>{{ prescription.od_add|default:"—" }}</td><td>{{ prescription.os_add|default:"—" }}</td></tr>
+      <tr><td>Prism</td><td>{{ prescription.od_prism|default:"—" }}</td><td>{{ prescription.os_prism|default:"—" }}</td></tr>
+      <tr><td>PD</td><td colspan="2">{{ prescription.binocular_pd|default:"—" }} mm</td></tr>
+    </tbody>
+  </table>
+
+  {% if prescription.notes %}
+  <h2>Notes</h2>
+  <p>{{ prescription.notes }}</p>
+  {% endif %}
+
+  <div class="signature">
+    <div>
+      <strong>Prescriber</strong><br>
+      {{ prescriber.get_full_name|default:prescriber.username }}<br>
+      {% if prescriber.staff_profile.registration_number %}
+      Reg: {{ prescriber.staff_profile.registration_number }}<br>
+      {% endif %}
+      {% if prescriber.staff_profile.professional_title %}
+      {{ prescriber.staff_profile.professional_title }}<br>
+      {% endif %}
+      Date: {{ prescription.issue_date|date:"d M Y" }}
+    </div>
+    <div>
+      <strong>Patient signature</strong><br>
+      <br>
+      Date: _______________
+    </div>
+  </div>
+
+  <div class="no-print" style="margin-top:24px;text-align:center">
+    <button onclick="window.print()" class="btn btn-primary">Print prescription</button>
+    <a href="{% url 'clinical:examination_detail' prescription.examination.pk %}" class="btn">Back to examination</a>
+  </div>
+</body>
+</html>

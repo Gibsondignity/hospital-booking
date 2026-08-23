@@ -1,0 +1,214 @@
+{% extends "dashboard/base.html" %}
+{% block page_title %}Examination · {{ examination.visit.visit_number }}{% endblock %}
+{% block content %}
+<section class="panel">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:16px">
+    <div>
+      <h2 style="margin:0;font-size:18px">{{ examination.patient.full_name }}</h2>
+      <span class="muted">{{ examination.patient.patient_number }} · {{ examination.visit.visit_number }}</span>
+    </div>
+    <div>
+      <span class="badge badge-{{ examination.status }}">{{ examination.get_status_display }}</span>
+      {% if can_amend %}<form method="post" style="display:inline">{% csrf_token %}<input type="hidden" name="reason" value="Amendment from detail view"><button type="submit" class="btn" formaction="{% url 'clinical:examination_amend' examination.pk %}">Amend</button></form>{% endif %}
+    </div>
+  </div>
+  <div class="review-grid">
+    <div class="review-block">
+      <h4>Patient & visit</h4>
+      <p><strong>Patient:</strong> {{ examination.patient.full_name }} ({{ examination.patient.patient_number }})</p>
+      <p><strong>Age:</strong> {{ examination.patient.age }} · <strong>Gender:</strong> {{ examination.patient.get_gender_display }}</p>
+      <p><strong>Phone:</strong> {{ examination.patient.phone }}</p>
+      <p><strong>Visit:</strong> {{ examination.visit.visit_number }} · {{ examination.visit.get_visit_type_display }}</p>
+      <p><strong>Practitioner:</strong> {{ examination.practitioner.get_full_name|default:examination.practitioner.username }}</p>
+      <p><strong>Examined at:</strong> {{ examination.examined_at|date:"d M Y H:i" }}</p>
+    </div>
+    <div class="review-block">
+      <h4>Complaint</h4>
+      <p>{{ examination.chief_complaint|default:"Not recorded" }}</p>
+      <p><strong>Duration:</strong> {{ examination.complaint_duration|default:"—" }} · <strong>Eye:</strong> {{ examination.get_affected_eye_display }}</p>
+    </div>
+    <div class="review-block">
+      <h4>History</h4>
+      <p>{{ examination.presenting_history|default:"Not recorded" }}</p>
+      <p class="muted" style="font-size:12px">Spectacles: {{ examination.previous_spectacle_use|default:"—" }} · CL: {{ examination.contact_lens_use|default:"—" }}</p>
+    </div>
+    <div class="review-block">
+      <h4>Assessment</h4>
+      <p>{{ examination.clinical_assessment|default:"Not recorded" }}</p>
+      <p class="muted" style="font-size:12px">Impression: {{ examination.clinical_impression|default:"—" }}</p>
+    </div>
+  </div>
+</section>
+
+{% if va or measurements %}
+<section class="grid two-col" style="margin-top:16px">
+  {% if va %}
+  <article class="panel">
+    <h3 class="section-title">Visual acuity</h3>
+    <div class="form-grid">
+      <div><strong>OD unaided distance:</strong> {{ va.od_distance_unaided|default:"—" }}</div>
+      <div><strong>OS unaided distance:</strong> {{ va.os_distance_unaided|default:"—" }}</div>
+      <div><strong>OD aided distance:</strong> {{ va.od_distance_aided|default:"—" }}</div>
+      <div><strong>OS aided distance:</strong> {{ va.os_distance_aided|default:"—" }}</div>
+      <div><strong>OD pinhole:</strong> {{ va.od_distance_pinhole|default:"—" }}</div>
+      <div><strong>OS pinhole:</strong> {{ va.os_distance_pinhole|default:"—" }}</div>
+      <div><strong>OD near unaided:</strong> {{ va.od_near_unaided|default:"—" }}</div>
+      <div><strong>OS near unaided:</strong> {{ va.os_near_unaided|default:"—" }}</div>
+    </div>
+  </article>
+  {% endif %}
+  {% if measurements %}
+  <article class="panel">
+    <h3 class="section-title">Measurements & IOP</h3>
+    <div class="form-grid">
+      <div><strong>OD IOP:</strong> {{ measurements.od_iop|default:"—" }} mmHg</div>
+      <div><strong>OS IOP:</strong> {{ measurements.os_iop|default:"—" }} mmHg</div>
+      <div><strong>Method:</strong> {{ measurements.get_iop_method_display|default:"—" }}</div>
+      <div><strong>PD:</strong> {{ measurements.binocular_pd|default:"—" }}</div>
+    </div>
+  </article>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if refraction_objective or refraction_subjective %}
+<section class="panel" style="margin-top:16px">
+  <h3 class="section-title">Refraction</h3>
+  <div class="two-col">
+    {% if refraction_objective %}
+    <div>
+      <h4 style="margin:0 0 8px">Objective</h4>
+      <table class="eye-table">
+        <thead><tr><th></th><th>OD</th><th>OS</th></tr></thead>
+        <tbody>
+          <tr><td>Sphere</td><td>{{ refraction_objective.od_sphere|default:"—" }}</td><td>{{ refraction_objective.os_sphere|default:"—" }}</td></tr>
+          <tr><td>Cylinder</td><td>{{ refraction_objective.od_cylinder|default:"—" }}</td><td>{{ refraction_objective.os_cylinder|default:"—" }}</td></tr>
+          <tr><td>Axis</td><td>{{ refraction_objective.od_axis|default:"—" }}</td><td>{{ refraction_objective.os_axis|default:"—" }}</td></tr>
+          <tr><td>Add</td><td>{{ refraction_objective.od_add|default:"—" }}</td><td>{{ refraction_objective.os_add|default:"—" }}</td></tr>
+          <tr><td>VA</td><td>{{ refraction_objective.od_visual_acuity|default:"—" }}</td><td>{{ refraction_objective.os_visual_acuity|default:"—" }}</td></tr>
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+    {% if refraction_subjective %}
+    <div>
+      <h4 style="margin:0 0 8px">Subjective / final</h4>
+      <table class="eye-table">
+        <thead><tr><th></th><th>OD</th><th>OS</th></tr></thead>
+        <tbody>
+          <tr><td>Sphere</td><td>{{ refraction_subjective.od_sphere|default:"—" }}</td><td>{{ refraction_subjective.os_sphere|default:"—" }}</td></tr>
+          <tr><td>Cylinder</td><td>{{ refraction_subjective.od_cylinder|default:"—" }}</td><td>{{ refraction_subjective.os_cylinder|default:"—" }}</td></tr>
+          <tr><td>Axis</td><td>{{ refraction_subjective.od_axis|default:"—" }}</td><td>{{ refraction_subjective.os_axis|default:"—" }}</td></tr>
+          <tr><td>Add</td><td>{{ refraction_subjective.od_add|default:"—" }}</td><td>{{ refraction_subjective.os_add|default:"—" }}</td></tr>
+          <tr><td>VA</td><td>{{ refraction_subjective.od_visual_acuity|default:"—" }}</td><td>{{ refraction_subjective.os_visual_acuity|default:"—" }}</td></tr>
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+
+{% if findings_od or findings_os %}
+<section class="panel" style="margin-top:16px">
+  <h3 class="section-title">Eye findings</h3>
+  <div class="two-col">
+    {% if findings_od %}
+    <div>
+      <h4 style="margin:0 0 8px;color:var(--teal)">OD</h4>
+      <div class="form-grid">
+        <div><strong>Eyelids:</strong> {{ findings_od.eyelids|default:"—" }}</div>
+        <div><strong>Conjunctiva:</strong> {{ findings_od.conjunctiva|default:"—" }}</div>
+        <div><strong>Cornea:</strong> {{ findings_od.cornea|default:"—" }}</div>
+        <div><strong>AC:</strong> {{ findings_od.anterior_chamber|default:"—" }}</div>
+        <div><strong>Iris:</strong> {{ findings_od.iris|default:"—" }}</div>
+        <div><strong>Pupil:</strong> {{ findings_od.pupil|default:"—" }}</div>
+        <div><strong>Lens:</strong> {{ findings_od.lens|default:"—" }}</div>
+        <div><strong>Disc:</strong> {{ findings_od.optic_disc|default:"—" }}</div>
+        <div><strong>C/D:</strong> {{ findings_od.cup_disc_ratio|default:"—" }}</div>
+        <div><strong>Macula:</strong> {{ findings_od.macula|default:"—" }}</div>
+        <div><strong>Retina:</strong> {{ findings_od.retina|default:"—" }}</div>
+        <div><strong>Vitreous:</strong> {{ findings_od.vitreous|default:"—" }}</div>
+      </div>
+    </div>
+    {% endif %}
+    {% if findings_os %}
+    <div>
+      <h4 style="margin:0 0 8px;color:var(--teal)">OS</h4>
+      <div class="form-grid">
+        <div><strong>Eyelids:</strong> {{ findings_os.eyelids|default:"—" }}</div>
+        <div><strong>Conjunctiva:</strong> {{ findings_os.conjunctiva|default:"—" }}</div>
+        <div><strong>Cornea:</strong> {{ findings_os.cornea|default:"—" }}</div>
+        <div><strong>AC:</strong> {{ findings_os.anterior_chamber|default:"—" }}</div>
+        <div><strong>Iris:</strong> {{ findings_os.iris|default:"—" }}</div>
+        <div><strong>Pupil:</strong> {{ findings_os.pupil|default:"—" }}</div>
+        <div><strong>Lens:</strong> {{ findings_os.lens|default:"—" }}</div>
+        <div><strong>Disc:</strong> {{ findings_os.optic_disc|default:"—" }}</div>
+        <div><strong>C/D:</strong> {{ findings_os.cup_disc_ratio|default:"—" }}</div>
+        <div><strong>Macula:</strong> {{ findings_os.macula|default:"—" }}</div>
+        <div><strong>Retina:</strong> {{ findings_os.retina|default:"—" }}</div>
+        <div><strong>Vitreous:</strong> {{ findings_os.vitreous|default:"—" }}</div>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+
+{% if diagnoses %}
+<section class="panel" style="margin-top:16px">
+  <h3 class="section-title">Diagnoses</h3>
+  <table class="eye-table">
+    <thead><tr><th>Diagnosis</th><th>Primary</th><th>Notes</th></tr></thead>
+    <tbody>
+      {% for diag in diagnoses %}
+      <tr>
+        <td>{{ diag.diagnosis.name }}</td>
+        <td>{% if diag.is_primary %}<strong>Primary</strong>{% endif %}</td>
+        <td>{{ diag.notes|default:"—" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% if prescription %}
+<section class="panel" style="margin-top:16px">
+  <h3 class="section-title">Eyeglass prescription</h3>
+  <div style="overflow-x:auto">
+  <table class="eye-table">
+    <thead><tr><th></th><th>OD</th><th>OS</th></tr></thead>
+    <tbody>
+      <tr><td>Sphere</td><td>{{ prescription.od_sphere|default:"—" }}</td><td>{{ prescription.os_sphere|default:"—" }}</td></tr>
+      <tr><td>Cylinder</td><td>{{ prescription.od_cylinder|default:"—" }}</td><td>{{ prescription.os_cylinder|default:"—" }}</td></tr>
+      <tr><td>Axis</td><td>{{ prescription.od_axis|default:"—" }}</td><td>{{ prescription.os_axis|default:"—" }}</td></tr>
+      <tr><td>Add</td><td>{{ prescription.od_add|default:"—" }}</td><td>{{ prescription.os_add|default:"—" }}</td></tr>
+      <tr><td>Prism</td><td>{{ prescription.od_prism|default:"—" }}</td><td>{{ prescription.os_prism|default:"—" }}</td></tr>
+      <tr><td>PD</td><td colspan="2">{{ prescription.binocular_pd|default:"—" }}</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="muted" style="margin-top:8px;font-size:12px">Type: {{ prescription.get_prescription_type_display }} · Issued: {{ prescription.issue_date|date:"d M Y" }} · Expires: {{ prescription.valid_until|date:"d M Y" }} · Status: {{ prescription.get_status_display }}</p>
+  {% if request.user.has_perm "clinical.view_finalized_prescription" %}
+  <a href="{% url 'clinical:prescription_print' prescription.pk %}" class="btn" target="_blank">Print prescription</a>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if follow_up.required %}
+<section class="panel" style="margin-top:16px">
+  <h3 class="section-title">Follow-up</h3>
+  <p><strong>Due:</strong> {{ follow_up.due_date|date:"d M Y" }} · <strong>Reason:</strong> {{ follow_up.reason|default:"—" }}</p>
+  <p class="muted">{{ follow_up.notes|default:"" }}</p>
+</section>
+{% endif %}
+
+<section class="panel" style="margin-top:16px">
+  <h3 class="section-title">Finalization</h3>
+  <p><strong>Finalized at:</strong> {% if examination.finalized_at %}{{ examination.finalized_at|date:"d M Y H:i" }}{% else %}Not finalized{% endif %}</p>
+  <p><strong>Created by:</strong> {{ examination.created_by.get_full_name|default:examination.created_by.username }} · {{ examination.created_at|date:"d M Y H:i" }}</p>
+  {% if examination.updated_by %}<p><strong>Last updated by:</strong> {{ examination.updated_by.get_full_name|default:examination.updated_by.username }} · {{ examination.updated_at|date:"d M Y H:i" }}</p>{% endif %}
+  <a href="{% url 'clinical:consultation' visit_pk=examination.visit.pk %}" class="btn">Back to workspace</a>
+</section>
+{% endblock %}

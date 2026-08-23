@@ -21,14 +21,11 @@
     <a class="{% if active_tab == 'overview' %}active{% endif %}" href="?tab=overview">Overview</a>
     <a class="{% if active_tab == 'visits' %}active{% endif %}" href="?tab=visits">Visits</a>
     <a class="{% if active_tab == 'appointments' %}active{% endif %}" href="?tab=appointments">Appointments</a>
+    {% if perms.clinical.view_clinicalexamination %}
     <a class="{% if active_tab == 'examinations' %}active{% endif %}" href="?tab=examinations">Eye examinations</a>
     <a class="{% if active_tab == 'prescriptions' %}active{% endif %}" href="?tab=prescriptions">Prescriptions</a>
-    <a class="{% if active_tab == 'glasses' %}active{% endif %}" href="?tab=glasses">Glasses</a>
-    <a class="{% if active_tab == 'medications' %}active{% endif %}" href="?tab=medications">Medications</a>
-    <a class="{% if active_tab == 'billing' %}active{% endif %}" href="?tab=billing">Billing</a>
-    <a class="{% if active_tab == 'payments' %}active{% endif %}" href="?tab=payments">Payments</a>
-    <a class="{% if active_tab == 'documents' %}active{% endif %}" href="?tab=documents">Documents</a>
-    <a class="{% if active_tab == 'notifications' %}active{% endif %}" href="?tab=notifications">Notifications</a>
+    <a class="{% if active_tab == 'follow_ups' %}active{% endif %}" href="?tab=follow_ups">Follow-ups</a>
+    {% endif %}
   </nav>
   {% if active_tab == 'overview' %}
     <div class="grid two-col">
@@ -45,6 +42,9 @@
         {% if medical_history %}
           <p><strong>Allergies:</strong> {{ medical_history.allergies|default:"None recorded" }}</p>
           <p><strong>Conditions:</strong> {{ medical_history.existing_conditions|default:"None recorded" }}</p>
+          <p><strong>Diabetes:</strong> {% if medical_history.has_diabetes %}Yes{% else %}No{% endif %} · <strong>Hypertension:</strong> {% if medical_history.has_hypertension %}Yes{% else %}No{% endif %}</p>
+          <p><strong>Previous eye surgery:</strong> {{ medical_history.previous_eye_surgery|default:"None recorded" }}</p>
+          <p><strong>Family eye disease:</strong> {{ medical_history.family_eye_disease_history|default:"None recorded" }}</p>
         {% else %}<p class="muted">No medical history recorded.</p>{% endif %}
         {% if perms.patients.change_patientmedicalhistory %}<a class="btn" href="{% url 'patients:medical_history' patient.pk %}">Update medical history</a>{% endif %}
       </div>
@@ -59,6 +59,44 @@
     <div class="table-wrap"><table><thead><tr><th>Reference</th><th>Date</th><th>Type</th><th>Status</th></tr></thead><tbody>
       {% for appointment in appointments %}<tr><td>{{ appointment.reference }}</td><td>{{ appointment.appointment_date|date:"d M Y" }} {{ appointment.appointment_time|time:"H:i" }}</td><td>{{ appointment.get_appointment_type_display }}</td><td>{{ appointment.get_status_display }}</td></tr>
       {% empty %}<tr><td colspan="4" class="empty">No appointments recorded.</td></tr>{% endfor %}
+    </tbody></table></div>
+  {% elif active_tab == 'examinations' %}
+    <div class="table-wrap"><table><thead><tr><th>Date</th><th>Visit</th><th>Practitioner</th><th>Status</th><th>Primary diagnosis</th><th></th></tr></thead><tbody>
+      {% for exam in examinations %}
+        <tr>
+          <td>{{ exam.examined_at|date:"d M Y" }}</td>
+          <td>{{ exam.visit.visit_number }}</td>
+          <td>{{ exam.practitioner.get_full_name|default:exam.practitioner.username|default:"Unassigned" }}</td>
+          <td><span class="badge badge-{{ exam.status }}">{{ exam.get_status_display }}</span></td>
+          <td>{% for diag in exam.diagnoses.all %}{% if diag.is_primary %}{{ diag.diagnosis.name }}{% endif %}{% empty %}—{% endfor %}</td>
+          <td><a href="{% url 'clinical:examination_detail' exam.pk %}" class="btn">View</a></td>
+        </tr>
+      {% empty %}<tr><td colspan="6" class="empty">No eye examinations recorded.</td></tr>{% endfor %}
+    </tbody></table></div>
+  {% elif active_tab == 'prescriptions' %}
+    <div class="table-wrap"><table><thead><tr><th>Issue date</th><th>Type</th><th>Expiry</th><th>Status</th><th></th></tr></thead><tbody>
+      {% for rx in prescriptions %}
+        <tr>
+          <td>{{ rx.issue_date|date:"d M Y" }}</td>
+          <td>{{ rx.get_prescription_type_display }}</td>
+          <td>{{ rx.valid_until|date:"d M Y" }}</td>
+          <td>{{ rx.get_status_display }}</td>
+          <td>
+            <a href="{% url 'clinical:examination_detail' rx.examination.pk %}" class="btn">View</a>
+            {% if perms.clinical.view_finalized_prescription %}<a href="{% url 'clinical:prescription_print' rx.pk %}" class="btn" target="_blank">Print</a>{% endif %}
+          </td>
+        </tr>
+      {% empty %}<tr><td colspan="5" class="empty">No prescriptions recorded.</td></tr>{% endfor %}
+    </tbody></table></div>
+  {% elif active_tab == 'follow_ups' %}
+    <div class="table-wrap"><table><thead><tr><th>Due date</th><th>Reason</th><th>Status</th></tr></thead><tbody>
+      {% for fu in follow_ups %}
+        <tr>
+          <td>{{ fu.due_date|date:"d M Y" }}</td>
+          <td>{{ fu.reason|default:"—" }}</td>
+          <td>{% if fu.completed_at %}Completed{% else %}Pending{% endif %}</td>
+        </tr>
+      {% empty %}<tr><td colspan="3" class="empty">No follow-ups recorded.</td></tr>{% endfor %}
     </tbody></table></div>
   {% else %}<p class="empty">This section will become available when its clinic module is implemented.</p>{% endif %}
 </section>
