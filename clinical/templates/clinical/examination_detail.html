@@ -1,4 +1,6 @@
 {% extends "dashboard/base.html" %}
+{% load static %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'clinical/clinical.css' %}">{% endblock %}
 {% block page_title %}Examination · {{ examination.visit.visit_number }}{% endblock %}
 {% block content %}
 <section class="panel">
@@ -10,6 +12,7 @@
     <div>
       <span class="badge badge-{{ examination.status }}">{{ examination.get_status_display }}</span>
       {% if can_amend %}<form method="post" style="display:inline">{% csrf_token %}<input type="hidden" name="reason" value="Amendment from detail view"><button type="submit" class="btn" formaction="{% url 'clinical:examination_amend' examination.pk %}">Amend</button></form>{% endif %}
+      {% if can_complete %}<form method="post" style="display:inline" action="{% url 'clinical:visit_complete' examination.visit.pk %}" onsubmit="return confirm('Complete this visit?')">{% csrf_token %}<button type="submit" class="btn btn-primary">Complete visit</button></form>{% endif %}
     </div>
   </div>
   <div class="review-grid">
@@ -19,6 +22,7 @@
       <p><strong>Age:</strong> {{ examination.patient.age }} · <strong>Gender:</strong> {{ examination.patient.get_gender_display }}</p>
       <p><strong>Phone:</strong> {{ examination.patient.phone }}</p>
       <p><strong>Visit:</strong> {{ examination.visit.visit_number }} · {{ examination.visit.get_visit_type_display }}</p>
+      {% if examination.visit.appointment %}<p><strong>Appointment:</strong> {{ examination.visit.appointment.reference }}</p>{% endif %}
       <p><strong>Practitioner:</strong> {{ examination.practitioner.get_full_name|default:examination.practitioner.username }}</p>
       <p><strong>Examined at:</strong> {{ examination.examined_at|date:"d M Y H:i" }}</p>
     </div>
@@ -31,11 +35,14 @@
       <h4>History</h4>
       <p>{{ examination.presenting_history|default:"Not recorded" }}</p>
       <p class="muted" style="font-size:12px">Spectacles: {{ examination.previous_spectacle_use|default:"—" }} · CL: {{ examination.contact_lens_use|default:"—" }}</p>
+      <p class="muted" style="font-size:12px">Eye medication: {{ examination.current_eye_medication|default:"—" }} · Surgery: {{ examination.previous_eye_surgery|default:"—" }} · Trauma: {{ examination.previous_eye_trauma|default:"—" }}</p>
     </div>
     <div class="review-block">
       <h4>Assessment</h4>
       <p>{{ examination.clinical_assessment|default:"Not recorded" }}</p>
       <p class="muted" style="font-size:12px">Impression: {{ examination.clinical_impression|default:"—" }}</p>
+      <p><strong>Clinical notes:</strong> {{ examination.clinical_notes|default:"—" }}</p>
+      <p><strong>Practitioner comments:</strong> {{ examination.practitioner_comments|default:"—" }}</p>
     </div>
   </div>
 </section>
@@ -54,6 +61,8 @@
       <div><strong>OS pinhole:</strong> {{ va.os_distance_pinhole|default:"—" }}</div>
       <div><strong>OD near unaided:</strong> {{ va.od_near_unaided|default:"—" }}</div>
       <div><strong>OS near unaided:</strong> {{ va.os_near_unaided|default:"—" }}</div>
+      <div><strong>OD near aided:</strong> {{ va.od_near_aided|default:"—" }}</div>
+      <div><strong>OS near aided:</strong> {{ va.os_near_aided|default:"—" }}</div>
     </div>
   </article>
   {% endif %}
@@ -65,6 +74,11 @@
       <div><strong>OS IOP:</strong> {{ measurements.os_iop|default:"—" }} mmHg</div>
       <div><strong>Method:</strong> {{ measurements.get_iop_method_display|default:"—" }}</div>
       <div><strong>PD:</strong> {{ measurements.binocular_pd|default:"—" }}</div>
+      <div><strong>OD monocular PD:</strong> {{ measurements.od_monocular_pd|default:"—" }}</div>
+      <div><strong>OS monocular PD:</strong> {{ measurements.os_monocular_pd|default:"—" }}</div>
+      <div><strong>Measured:</strong> {{ measurements.iop_measured_at|time:"H:i"|default:"—" }}</div>
+      <div><strong>OD colour:</strong> {{ measurements.od_colour_vision|default:"—" }}</div>
+      <div><strong>OS colour:</strong> {{ measurements.os_colour_vision|default:"—" }}</div>
     </div>
   </article>
   {% endif %}
@@ -129,6 +143,8 @@
         <div><strong>Macula:</strong> {{ findings_od.macula|default:"—" }}</div>
         <div><strong>Retina:</strong> {{ findings_od.retina|default:"—" }}</div>
         <div><strong>Vitreous:</strong> {{ findings_od.vitreous|default:"—" }}</div>
+        <div><strong>Vessels:</strong> {{ findings_od.vessels|default:"—" }}</div>
+        <div><strong>Fundus notes:</strong> {{ findings_od.fundus_notes|default:"—" }}</div>
       </div>
     </div>
     {% endif %}
@@ -148,6 +164,8 @@
         <div><strong>Macula:</strong> {{ findings_os.macula|default:"—" }}</div>
         <div><strong>Retina:</strong> {{ findings_os.retina|default:"—" }}</div>
         <div><strong>Vitreous:</strong> {{ findings_os.vitreous|default:"—" }}</div>
+        <div><strong>Vessels:</strong> {{ findings_os.vessels|default:"—" }}</div>
+        <div><strong>Fundus notes:</strong> {{ findings_os.fundus_notes|default:"—" }}</div>
       </div>
     </div>
     {% endif %}
@@ -185,14 +203,25 @@
       <tr><td>Axis</td><td>{{ prescription.od_axis|default:"—" }}</td><td>{{ prescription.os_axis|default:"—" }}</td></tr>
       <tr><td>Add</td><td>{{ prescription.od_add|default:"—" }}</td><td>{{ prescription.os_add|default:"—" }}</td></tr>
       <tr><td>Prism</td><td>{{ prescription.od_prism|default:"—" }}</td><td>{{ prescription.os_prism|default:"—" }}</td></tr>
+      <tr><td>Base</td><td>{{ prescription.od_base|default:"—" }}</td><td>{{ prescription.os_base|default:"—" }}</td></tr>
       <tr><td>PD</td><td colspan="2">{{ prescription.binocular_pd|default:"—" }}</td></tr>
     </tbody>
   </table>
   </div>
-  <p class="muted" style="margin-top:8px;font-size:12px">Type: {{ prescription.get_prescription_type_display }} · Issued: {{ prescription.issue_date|date:"d M Y" }} · Expires: {{ prescription.valid_until|date:"d M Y" }} · Status: {{ prescription.get_status_display }}</p>
-  {% if request.user.has_perm "clinical.view_finalized_prescription" %}
+  <p class="muted" style="margin-top:8px;font-size:12px">Type: {{ prescription.get_prescription_type_display }} · Issued: {{ prescription.issue_date|date:"d M Y" }} · Expires: {{ prescription.valid_until|date:"d M Y" }} · Status: {{ prescription.lifecycle_status_label }}</p>
+  {% if prescription.notes %}<p><strong>Notes:</strong> {{ prescription.notes }}</p>{% endif %}
+  {% if perms.clinical.view_finalized_prescription and prescription.status != 'draft' %}
   <a href="{% url 'clinical:prescription_print' prescription.pk %}" class="btn" target="_blank">Print prescription</a>
   {% endif %}
+</section>
+{% endif %}
+
+{% if examination.referral_required %}
+<section class="panel" style="margin-top:16px">
+  <h3 class="section-title">Referral</h3>
+  <p><strong>Urgency:</strong> {{ examination.get_referral_urgency_display }} · <strong>Referred to:</strong> {{ examination.referred_to|default:"—" }} · <strong>Facility:</strong> {{ examination.referral_facility|default:"—" }}</p>
+  <p><strong>Reason:</strong> {{ examination.referral_reason }}</p>
+  {% if examination.referral_notes %}<p class="muted">{{ examination.referral_notes }}</p>{% endif %}
 </section>
 {% endif %}
 
@@ -207,6 +236,7 @@
 <section class="panel" style="margin-top:16px">
   <h3 class="section-title">Finalization</h3>
   <p><strong>Finalized at:</strong> {% if examination.finalized_at %}{{ examination.finalized_at|date:"d M Y H:i" }}{% else %}Not finalized{% endif %}</p>
+  {% if examination.finalized_by %}<p><strong>Finalized by:</strong> {{ examination.finalized_by.get_full_name|default:examination.finalized_by.username }}</p>{% endif %}
   <p><strong>Created by:</strong> {{ examination.created_by.get_full_name|default:examination.created_by.username }} · {{ examination.created_at|date:"d M Y H:i" }}</p>
   {% if examination.updated_by %}<p><strong>Last updated by:</strong> {{ examination.updated_by.get_full_name|default:examination.updated_by.username }} · {{ examination.updated_at|date:"d M Y H:i" }}</p>{% endif %}
   <a href="{% url 'clinical:consultation' visit_pk=examination.visit.pk %}" class="btn">Back to workspace</a>

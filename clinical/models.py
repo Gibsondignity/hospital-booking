@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 from decimal import Decimal
+import re
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -16,6 +17,43 @@ AXIS_VALIDATORS = [MinValueValidator(0), MaxValueValidator(180)]
 PRESSURE_VALIDATORS = [MinValueValidator(Decimal("0.00")), MaxValueValidator(Decimal("100.00"))]
 PD_VALIDATORS = [MinValueValidator(Decimal("10.00")), MaxValueValidator(Decimal("100.00"))]
 CUP_RATIO_VALIDATORS = [MinValueValidator(Decimal("0.00")), MaxValueValidator(Decimal("1.00"))]
+
+
+def _validate_visual_acuity(value):
+    """Accept common Snellen, near, and low-vision acuity notation."""
+    if not value:
+        return
+    normalized = value.strip().upper()
+    if normalized in {"CF", "HM", "PL", "NPL"}:
+        return
+    if re.fullmatch(r"(?:6|20)/\d{1,3}(?:[+-]\d)?", normalized):
+        return
+    if re.fullmatch(r"N\d{1,2}", normalized):
+        return
+    raise ValidationError("Enter clinical acuity notation such as 6/6, 6/60, CF, HM, PL, NPL, or N6.")
+
+
+class FinalizedExaminationProtectedModel(models.Model):
+    """Prevent child clinical records being changed after examination finalization."""
+
+    class Meta:
+        abstract = True
+
+    def _ensure_examination_editable(self):
+        if self.examination_id and ClinicalExamination.objects.filter(
+            pk=self.examination_id,
+            status=ClinicalExamination.Status.FINALIZED,
+        ).exists():
+            raise ValidationError("Clinical records belonging to a finalized examination cannot be modified.")
+
+    def save(self, *args, **kwargs):
+        self._ensure_examination_editable()
+        self.full_clean()
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        self._ensure_examination_editable()
+        return super().delete(*args, **kwargs)
 
 
 class ClinicalExamination(models.Model):
@@ -66,6 +104,13 @@ class ClinicalExamination(models.Model):
     referral_urgency = models.CharField(max_length=16, choices=ReferralUrgency.choices, default=ReferralUrgency.ROUTINE)
     referral_notes = models.TextField(blank=True)
     finalized_at = models.DateTimeField(null=True, blank=True)
+    finalized_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="finalized_clinical_examinations",
+    )
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="created_clinical_examinations")
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="updated_clinical_examinations")
     created_at = models.DateTimeField(auto_now_add=True)
@@ -91,6 +136,11 @@ class ClinicalExamination(models.Model):
             errors["practitioner"] = "The practitioner must be an active optometrist or ophthalmologist."
         if self.referral_required and not self.referral_reason:
             errors["referral_reason"] = "A reason is required when requesting a referral."
+        if self.status == self.Status.FINALIZED:
+            if not self.finalized_at:
+                errors["finalized_at"] = "A finalized examination requires a finalization time."
+            if not self.finalized_by_id:
+                errors["finalized_by"] = "A finalized examination requires a finalizing practitioner."
         if errors:
             raise ValidationError(errors)
 
@@ -103,7 +153,7 @@ class ClinicalExamination(models.Model):
         return super().save(*args, **kwargs)
 
 
-class VisualAcuity(models.Model):
+class VisualAcuity(FinalizedExaminationProtectedModel):
     examination = models.OneToOneField(ClinicalExamination, on_delete=models.CASCADE, related_name="visual_acuity")
     od_distance_unaided = models.CharField(max_length=20, blank=True)
     od_distance_aided = models.CharField(max_length=20, blank=True)
@@ -126,8 +176,19 @@ class VisualAcuity(models.Model):
     def __str__(self):
         return f"Visual acuity · {self.examination.visit.visit_number}"
 
+    def clean(self):
+        for field in (
+            "od_distance_unaided", "od_distance_aided", "od_distance_pinhole", "od_near_unaided", "od_near_aided",
+            "os_distance_unaided", "os_distance_aided", "os_distance_pinhole", "os_near_unaided", "os_near_aided",
+            "ou_distance", "ou_near",
+        ):
+            try:
+                _validate_visual_acuity(getattr(self, field))
+            except ValidationError as exc:
+                raise ValidationError({field: exc.messages}) from exc
 
-class Refraction(models.Model):
+
+class Refraction(FinalizedExaminationProtectedModel):
     class Stage(models.TextChoices):
         OBJECTIVE = "objective", "Objective refraction"
         SUBJECTIVE = "subjective", "Subjective / final refraction"
@@ -158,7 +219,7 @@ class Refraction(models.Model):
         return f"{self.get_stage_display()} · {self.examination.visit.visit_number}"
 
 
-class EyeMeasurement(models.Model):
+class EyeMeasurement(FinalizedExaminationProtectedModel):
     class TonometryMethod(models.TextChoices):
         GOLDMANN = "goldmann", "Goldmann applanation"
         NON_CONTACT = "non_contact", "Non-contact tonometry"
@@ -195,7 +256,7 @@ class EyeMeasurement(models.Model):
         return f"Measurements · {self.examination.visit.visit_number}"
 
 
-class EyeFinding(models.Model):
+class EyeFinding(FinalizedExaminationProtectedModel):
     class Eye(models.TextChoices):
         OD = "od", "OD · Right eye"
         OS = "os", "OS · Left eye"
@@ -243,7 +304,7 @@ class Diagnosis(models.Model):
         return self.name
 
 
-class ExaminationDiagnosis(models.Model):
+class ExaminationDiagnosis(FinalizedExaminationProtectedModel):
     examination = models.ForeignKey(ClinicalExamination, on_delete=models.CASCADE, related_name="diagnoses")
     diagnosis = models.ForeignKey(Diagnosis, on_delete=models.PROTECT, related_name="examination_entries")
     is_primary = models.BooleanField(default=False)
@@ -260,6 +321,10 @@ class ExaminationDiagnosis(models.Model):
     def __str__(self):
         return f"{self.diagnosis.name} · {self.examination.visit.visit_number}"
 
+    def clean(self):
+        if self.diagnosis_id and not self.diagnosis.is_active:
+            raise ValidationError({"diagnosis": "Select an active diagnosis."})
+
 
 class EyeglassPrescriptionQuerySet(models.QuerySet):
     def active(self, on_date=None):
@@ -272,13 +337,18 @@ class EyeglassPrescriptionQuerySet(models.QuerySet):
 
     def expired(self, on_date=None):
         day = on_date or timezone.localdate()
-        return self.filter(status=EyeglassPrescription.Status.ACTIVE, valid_until__lt=day)
+        return self.filter(
+            models.Q(status=EyeglassPrescription.Status.EXPIRED)
+            | models.Q(status=EyeglassPrescription.Status.ACTIVE, valid_until__lt=day)
+        )
 
 
-class EyeglassPrescription(models.Model):
+class EyeglassPrescription(FinalizedExaminationProtectedModel):
     class Status(models.TextChoices):
         DRAFT = "draft", "Draft"
         ACTIVE = "active", "Finalized / active"
+        EXPIRED = "expired", "Expired"
+        SUPERSEDED = "superseded", "Superseded"
         CANCELLED = "cancelled", "Cancelled"
 
     class PrescriptionType(models.TextChoices):
@@ -342,6 +412,12 @@ class EyeglassPrescription(models.Model):
             errors["valid_until"] = "The prescription cannot expire before its issue date."
         if self.prescriber_id and (not self.prescriber.is_clinician or not self.prescriber.is_active):
             errors["prescriber"] = "The prescriber must be an active optometrist or ophthalmologist."
+        optical_fields = (
+            self.od_sphere, self.od_cylinder, self.od_add, self.od_prism,
+            self.os_sphere, self.os_cylinder, self.os_add, self.os_prism,
+        )
+        if not any(value is not None for value in optical_fields):
+            errors["od_sphere"] = "Record at least one OD or OS optical value, including plano as 0.00."
         if errors:
             raise ValidationError(errors)
 
@@ -361,17 +437,40 @@ class EyeglassPrescription(models.Model):
                 return super().save(*args, **kwargs)
         return super().save(*args, **kwargs)
 
+    @property
+    def lifecycle_status(self):
+        if self.status == self.Status.ACTIVE and self.valid_until and self.valid_until < timezone.localdate():
+            return self.Status.EXPIRED
+        return self.status
+
+    @property
+    def lifecycle_status_label(self):
+        return dict(self.Status.choices).get(self.lifecycle_status, self.lifecycle_status)
+
 
 class FollowUpQuerySet(models.QuerySet):
+    def pending(self):
+        return self.filter(required=True, due_date__isnull=False, completed_at__isnull=True)
+
+    def due_today(self, on_date=None):
+        return self.pending().filter(due_date=on_date or timezone.localdate())
+
+    def due_soon(self, days=30, on_date=None):
+        day = on_date or timezone.localdate()
+        return self.pending().filter(due_date__gt=day, due_date__lte=day + timedelta(days=days))
+
+    def overdue(self, on_date=None):
+        return self.pending().filter(due_date__lt=on_date or timezone.localdate())
+
     def due(self, on_date=None):
-        return self.filter(required=True, due_date__lte=on_date or timezone.localdate(), completed_at__isnull=True)
+        return self.pending().filter(due_date__lte=on_date or timezone.localdate())
 
     def upcoming(self, days=30, on_date=None):
         day = on_date or timezone.localdate()
-        return self.filter(required=True, due_date__range=(day, day + timedelta(days=days)), completed_at__isnull=True)
+        return self.pending().filter(due_date__range=(day, day + timedelta(days=days)))
 
 
-class FollowUpRecommendation(models.Model):
+class FollowUpRecommendation(FinalizedExaminationProtectedModel):
     examination = models.OneToOneField(ClinicalExamination, on_delete=models.CASCADE, related_name="follow_up")
     patient = models.ForeignKey("patients.Patient", on_delete=models.PROTECT, related_name="follow_up_recommendations")
     required = models.BooleanField(default=False)
@@ -402,6 +501,14 @@ class FollowUpRecommendation(models.Model):
         if errors:
             raise ValidationError(errors)
 
-    def save(self, *args, **kwargs):
-        self.full_clean()
-        return super().save(*args, **kwargs)
+    @property
+    def status_label(self):
+        if self.completed_at:
+            return "Completed"
+        if not self.required:
+            return "Not required"
+        if self.due_date and self.due_date < timezone.localdate():
+            return "Overdue"
+        if self.due_date == timezone.localdate():
+            return "Due today"
+        return "Upcoming"

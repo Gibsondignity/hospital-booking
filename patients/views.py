@@ -1,12 +1,13 @@
 from django.contrib import messages
 from django.core.paginator import Paginator
+from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 
 from clinic.auth import clinic_permission_required
 from clinic.services import log_event
 
-from clinical.models import ClinicalExamination, EyeglassPrescription, FollowUpRecommendation
+from clinical.models import ClinicalExamination, EyeglassPrescription, FollowUpRecommendation, Refraction
 
 from .forms import PatientForm, PatientMedicalHistoryForm
 from .models import Patient, PatientMedicalHistory
@@ -42,9 +43,56 @@ def patient_detail(request, pk):
     if request.user.has_perm("patients.view_sensitive_history"):
         medical_history = PatientMedicalHistory.objects.filter(patient=patient).first()
     upcoming_appointment = patient.appointments.filter(appointment_date__gte=timezone.localdate(), status__in=["scheduled", "confirmed"]).order_by("appointment_date", "appointment_time").first()
-    examinations = ClinicalExamination.objects.filter(patient=patient).select_related("visit", "practitioner").order_by("-examined_at")[:10]
-    prescriptions = EyeglassPrescription.objects.filter(patient=patient).order_by("-issue_date")[:10]
-    follow_ups = FollowUpRecommendation.objects.filter(patient=patient).select_related("examination").order_by("-due_date")[:10]
+    can_view_clinical_history = request.user.has_perm("clinical.view_clinicalexamination")
+    can_view_prescriptions = request.user.has_perm("clinical.view_finalized_prescription")
+    examinations = ClinicalExamination.objects.none()
+    refractions = Refraction.objects.none()
+    follow_ups = FollowUpRecommendation.objects.none()
+    if can_view_clinical_history:
+        clinical_scope = Q(status=ClinicalExamination.Status.FINALIZED)
+        if request.user.is_clinician:
+            clinical_scope |= Q(practitioner=request.user)
+        if request.user.is_clinic_administrator:
+            clinical_scope = Q()
+        accessible_examinations = ClinicalExamination.objects.filter(clinical_scope, patient=patient)
+        examinations = (
+            accessible_examinations
+            .select_related("visit", "practitioner")
+            .prefetch_related("diagnoses__diagnosis")
+            .order_by("-examined_at")[:10]
+        )
+        refractions = (
+            Refraction.objects.filter(
+                examination__patient=patient,
+                examination__status=ClinicalExamination.Status.FINALIZED,
+                stage=Refraction.Stage.SUBJECTIVE,
+            )
+            .select_related("examination", "examination__visit")
+            .order_by("-examination__examined_at")[:10]
+        )
+        follow_ups = (
+            FollowUpRecommendation.objects.filter(
+                patient=patient,
+                examination__in=accessible_examinations,
+            )
+            .select_related("examination")
+            .order_by("-due_date")[:10]
+        )
+    prescriptions = EyeglassPrescription.objects.none()
+    if can_view_prescriptions:
+        prescriptions = (
+            EyeglassPrescription.objects.filter(
+                patient=patient,
+                examination__status=ClinicalExamination.Status.FINALIZED,
+                status__in=[
+                    EyeglassPrescription.Status.ACTIVE,
+                    EyeglassPrescription.Status.EXPIRED,
+                    EyeglassPrescription.Status.SUPERSEDED,
+                ],
+            )
+            .select_related("examination")
+            .order_by("-issue_date")[:10]
+        )
     context = {
         "patient": patient,
         "visits": visits,
@@ -53,8 +101,11 @@ def patient_detail(request, pk):
         "upcoming_appointment": upcoming_appointment,
         "medical_history": medical_history,
         "examinations": examinations,
+        "refractions": refractions,
         "prescriptions": prescriptions,
         "follow_ups": follow_ups,
+        "can_view_clinical_history": can_view_clinical_history,
+        "can_view_prescriptions": can_view_prescriptions,
         "active_tab": request.GET.get("tab", "overview"),
     }
     return render(request, "patients/detail.html", context)

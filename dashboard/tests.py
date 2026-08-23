@@ -1,4 +1,5 @@
 from datetime import timedelta
+from html.parser import HTMLParser
 
 from django.urls import reverse
 from django.utils import timezone
@@ -11,11 +12,50 @@ from clinical.models import ClinicalExamination, EyeglassPrescription, FollowUpR
 from visits.models import Visit
 
 
+class AppShellParser(HTMLParser):
+    """Collect the app shell's direct element children in rendered order."""
+
+    void_elements = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
+
+    def __init__(self):
+        super().__init__()
+        self.in_shell = False
+        self.shell_depth = 0
+        self.children = []
+
+    def handle_starttag(self, tag, attrs):
+        classes = dict(attrs).get("class", "").split()
+        if not self.in_shell and "app-shell" in classes:
+            self.in_shell = True
+            return
+        if not self.in_shell:
+            return
+        if self.shell_depth == 0:
+            self.children.append((tag, classes))
+        if tag not in self.void_elements:
+            self.shell_depth += 1
+
+    def handle_endtag(self, tag):
+        if not self.in_shell:
+            return
+        if self.shell_depth == 0 and tag == "div":
+            self.in_shell = False
+            return
+        self.shell_depth -= 1
+
+
 class DashboardTests(ClinicTestCase):
     def test_dashboard_requires_login(self):
         response = self.client.get(reverse("dashboard:home"))
         self.assertEqual(response.status_code, 302)
         self.assertIn(reverse("accounts:login"), response.url)
+
+    def test_app_shell_contains_only_sidebar_then_main(self):
+        self.client.force_login(self.receptionist)
+        response = self.client.get(reverse("dashboard:home"))
+        parser = AppShellParser()
+        parser.feed(response.content.decode())
+        self.assertEqual(parser.children, [("aside", ["sidebar"]), ("main", ["main-content"])])
 
     def test_dashboard_shows_real_patient_metrics(self):
         patient = self.make_patient()
@@ -67,7 +107,7 @@ class DashboardTests(ClinicTestCase):
         visit = Visit.objects.create(patient=patient, practitioner=self.clinician, created_by=self.receptionist)
         examination = ClinicalExamination.objects.create(patient=patient, visit=visit, practitioner=self.clinician, created_by=self.clinician)
         FollowUpRecommendation.objects.create(examination=examination, patient=patient, required=True, due_date=today + timedelta(days=3))
-        EyeglassPrescription.objects.create(patient=patient, visit=visit, examination=examination, prescriber=self.clinician, status=EyeglassPrescription.Status.ACTIVE, valid_until=today + timedelta(days=20))
+        EyeglassPrescription.objects.create(patient=patient, visit=visit, examination=examination, prescriber=self.clinician, status=EyeglassPrescription.Status.ACTIVE, valid_until=today + timedelta(days=20), od_sphere=0)
         self.client.force_login(self.clinician)
         metrics = self.client.get(reverse("dashboard:home")).context["metrics"]
         self.assertEqual(metrics["follow_ups_due_soon"], 1)

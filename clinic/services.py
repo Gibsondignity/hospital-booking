@@ -10,7 +10,10 @@ from django.db import transaction
 from .models import AuditLog, IdentifierSequence
 
 logger = logging.getLogger(__name__)
-SENSITIVE_KEYS = {"password", "secret", "api_key", "token", "clinical_notes", "diagnosis"}
+SENSITIVE_KEY_PARTS = {
+    "password", "secret", "api_key", "token", "clinical_notes", "complaint",
+    "medical_history", "presenting_history", "assessment", "impression", "diagnosis", "notes",
+}
 
 
 def next_identifier(*, key, prefix):
@@ -23,7 +26,11 @@ def next_identifier(*, key, prefix):
 
 
 def log_event(*, actor, action, resource, metadata=None):
-    safe_metadata = {key: value for key, value in (metadata or {}).items() if key.lower() not in SENSITIVE_KEYS}
+    safe_metadata = {
+        key: value
+        for key, value in (metadata or {}).items()
+        if not any(part in key.lower() for part in SENSITIVE_KEY_PARTS)
+    }
     return AuditLog.objects.create(actor=actor if getattr(actor, "is_authenticated", False) else None, action=action, resource_type=resource._meta.label_lower, resource_id=str(resource.pk), metadata=safe_metadata)
 
 

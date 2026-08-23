@@ -1,0 +1,48 @@
+{% extends "dashboard/base.html" %}
+{% block page_title %}Clinical worklist{% endblock %}
+{% block page_subtitle %}<p class="topbar-subtitle">Your consultations and clinical follow-ups</p>{% endblock %}
+{% block content %}
+<section class="kpi-grid clinical-kpis">
+  <div class="kpi"><div class="kpi-head"><span class="kpi-label">Patients waiting</span></div><div class="kpi-value">{{ waiting|length }}</div><div class="kpi-context">Assigned to you or unassigned</div></div>
+  <div class="kpi"><div class="kpi-head"><span class="kpi-label">In consultation</span></div><div class="kpi-value">{{ active_consultations|length }}</div><div class="kpi-context">Your active visits</div></div>
+  <div class="kpi"><div class="kpi-head"><span class="kpi-label">Open drafts</span></div><div class="kpi-value">{{ drafts|length }}</div><div class="kpi-context">Draft or in-progress records</div></div>
+  <div class="kpi"><div class="kpi-head"><span class="kpi-label">Completed today</span></div><div class="kpi-value">{{ completed_today }}</div><div class="kpi-context">Finalized examinations</div></div>
+  <div class="kpi"><div class="kpi-head"><span class="kpi-label">Follow-ups</span></div><div class="kpi-value">{{ follow_ups|length }}</div><div class="kpi-context">Due within 30 days</div></div>
+  <div class="kpi"><div class="kpi-head"><span class="kpi-label">Rx expiring</span></div><div class="kpi-value">{{ expiring_prescriptions|length }}</div><div class="kpi-context">Within 30 days</div></div>
+</section>
+
+<section class="operational-grid">
+  <article class="panel">
+    <header class="panel-head"><div><h2 class="panel-title">Patients waiting</h2><div class="panel-subtitle">Start from your assigned or currently unassigned queue</div></div><a class="panel-link" href="{% url 'visits:queue' %}">Full queue</a></header>
+    <div class="table-wrap"><table class="data-table"><thead><tr><th>Patient</th><th>Arrival</th><th>Visit</th><th>Assigned</th><th></th></tr></thead><tbody>
+      {% for visit in waiting %}<tr><td><div class="patient-cell"><a href="{{ visit.patient.get_absolute_url }}">{{ visit.patient.full_name }}</a><span>{{ visit.patient.patient_number }}</span></div></td><td>{{ visit.checked_in_at|time:"H:i" }}</td><td>{{ visit.visit_number }}</td><td>{{ visit.practitioner|default:"Unassigned" }}</td><td><form method="post" action="{% url 'clinical:consultation_start' visit.pk %}">{% csrf_token %}<button class="btn btn-primary" type="submit">{% if visit.clinical_examination %}Continue consultation{% else %}Start consultation{% endif %}</button></form></td></tr>
+      {% empty %}<tr><td colspan="5" class="empty">No patients are waiting for you.</td></tr>{% endfor %}
+    </tbody></table></div>
+  </article>
+  <article class="panel">
+    <header class="panel-head"><div><h2 class="panel-title">In consultation</h2><div class="panel-subtitle">Your currently active patient encounters</div></div></header>
+    <ul class="compact-list">
+      {% for visit in active_consultations %}<li class="compact-item"><div class="compact-main"><strong><a href="{{ visit.patient.get_absolute_url }}">{{ visit.patient.full_name }}</a></strong><span>{{ visit.visit_number }} · Started {{ visit.consultation_started_at|time:"H:i" }}</span></div><a class="btn btn-primary" href="{% url 'clinical:consultation' visit.pk %}">Continue</a></li>
+      {% empty %}<li class="empty-state"><strong>No active consultations</strong><p>Patients you start will appear here.</p></li>{% endfor %}
+    </ul>
+  </article>
+</section>
+
+<section class="analytics-grid">
+  <article class="panel">
+    <header class="panel-head"><div><h2 class="panel-title">Open examinations</h2><div class="panel-subtitle">Drafts that still require finalization</div></div></header>
+    <div class="table-wrap"><table class="data-table"><thead><tr><th>Patient</th><th>Visit</th><th>Updated</th><th>Status</th><th></th></tr></thead><tbody>
+      {% for exam in drafts %}<tr><td>{{ exam.patient.full_name }}</td><td>{{ exam.visit.visit_number }}</td><td>{{ exam.updated_at|timesince }} ago</td><td><span class="badge {{ exam.status }}">{{ exam.get_status_display }}</span></td><td><a class="btn" href="{% url 'clinical:consultation' exam.visit.pk %}">Continue</a></td></tr>
+      {% empty %}<tr><td colspan="5" class="empty">No draft examinations.</td></tr>{% endfor %}
+    </tbody></table></div>
+  </article>
+  <article class="panel">
+    <header class="panel-head"><div><h2 class="panel-title">Upcoming clinical reminders</h2><div class="panel-subtitle">Follow-ups and spectacle prescriptions</div></div></header>
+    <ul class="compact-list">
+      {% for follow_up in follow_ups %}<li class="compact-item"><div class="compact-main"><strong>{{ follow_up.patient.full_name }}</strong><span>Follow-up · {{ follow_up.reason|default:"Review" }}</span></div><span class="badge {% if follow_up.due_date < today %}overdue{% endif %}">{{ follow_up.due_date|date:"d M" }}</span></li>{% endfor %}
+      {% for rx in expiring_prescriptions %}<li class="compact-item"><div class="compact-main"><strong>{{ rx.patient.full_name }}</strong><span>Prescription {{ rx.prescription_number }} expires</span></div><span class="badge">{{ rx.valid_until|date:"d M" }}</span></li>{% endfor %}
+      {% if not follow_ups and not expiring_prescriptions %}<li class="empty-state"><strong>No reminders due</strong><p>Upcoming clinical actions will appear here.</p></li>{% endif %}
+    </ul>
+  </article>
+</section>
+{% endblock %}

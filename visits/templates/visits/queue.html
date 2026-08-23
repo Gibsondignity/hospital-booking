@@ -1,1 +1,26 @@
-{% extends "dashboard/base.html" %}{% block page_title %}Today's waiting queue{% endblock %}{% block content %}<section class="panel"><div class="toolbar"><span class="muted">Waiting and active consultations</span>{% if perms.visits.add_visit %}<a class="btn btn-primary" href="{% url 'visits:walk_in' %}">Register walk-in</a>{% endif %}</div><div class="table-wrap"><table><thead><tr><th>Patient</th><th>Patient number</th><th>Arrival</th><th>Appointment</th><th>Practitioner</th><th>Status</th><th></th></tr></thead><tbody>{% for visit in visits %}<tr><td><a href="{{ visit.patient.get_absolute_url }}">{{ visit.patient.full_name }}</a></td><td>{{ visit.patient.patient_number }}</td><td>{{ visit.checked_in_at|time:"H:i" }}</td><td>{% if visit.appointment %}{{ visit.appointment.appointment_time|time:"H:i" }}{% else %}Walk-in{% endif %}</td><td>{{ visit.practitioner|default:"Unassigned" }}</td><td><span class="badge">{{ visit.get_status_display }}</span></td><td>{% if perms.visits.change_visit %}{% if visit.status == 'waiting' %}<form method="post" action="{% url 'clinical:consultation_start' visit.pk %}">{% csrf_token %}<button class="btn btn-primary" type="submit">Start consultation</button></form>{% elif visit.status == 'in_consultation' %}<a href="{% url 'clinical:consultation' visit.pk %}" class="btn btn-primary">Continue consultation</a><form method="post" action="{% url 'visits:status' visit.pk %}">{% csrf_token %}<input type="hidden" name="status" value="completed"><button class="btn" type="submit">Complete</button></form>{% endif %}{% endif %}</td></tr>{% empty %}<tr><td colspan="7" class="empty">No patients are waiting.</td></tr>{% endfor %}</tbody></table></div></section>{% endblock %}
+{% extends "dashboard/base.html" %}
+{% block page_title %}Today's waiting queue{% endblock %}
+{% block content %}
+<section class="panel">
+  <div class="toolbar"><span class="muted">Waiting and active consultations</span>{% if perms.visits.add_visit %}<a class="btn btn-primary" href="{% url 'visits:walk_in' %}">Register walk-in</a>{% endif %}</div>
+  <div class="table-wrap"><table><thead><tr><th>Patient</th><th>Patient number</th><th>Arrival</th><th>Appointment</th><th>Practitioner</th><th>Status</th><th></th></tr></thead><tbody>
+    {% for visit in visits %}<tr>
+      <td><a href="{{ visit.patient.get_absolute_url }}">{{ visit.patient.full_name }}</a></td><td>{{ visit.patient.patient_number }}</td><td>{{ visit.checked_in_at|time:"H:i" }}</td>
+      <td>{% if visit.appointment %}{{ visit.appointment.reference }} · {{ visit.appointment.appointment_time|time:"H:i" }}{% else %}Walk-in{% endif %}</td>
+      <td>{{ visit.practitioner|default:"Unassigned" }}</td><td><span class="badge {{ visit.status }}">{{ visit.get_status_display }}</span></td>
+      <td><div class="actions">
+        {% if user.is_clinician %}
+          {% if not visit.practitioner_id or visit.practitioner_id == user.pk %}
+            {% if visit.status == 'waiting' %}<form method="post" action="{% url 'clinical:consultation_start' visit.pk %}">{% csrf_token %}<button class="btn btn-primary" type="submit">{% if visit.clinical_examination %}Continue consultation{% else %}Start consultation{% endif %}</button></form>
+            {% elif visit.status == 'in_consultation' %}<a href="{% url 'clinical:consultation' visit.pk %}" class="btn btn-primary">Continue consultation</a>{% endif %}
+          {% endif %}
+        {% endif %}
+        {% if perms.clinical.record_preconsult_observations and visit.practitioner_id %}
+          <form method="post" action="{% url 'clinical:preconsultation_start' visit.pk %}">{% csrf_token %}<button class="btn" type="submit">Record observations</button></form>
+        {% endif %}
+        <a class="btn" href="{{ visit.patient.get_absolute_url }}">View patient</a>
+      </div></td>
+    </tr>{% empty %}<tr><td colspan="7" class="empty">No patients are waiting.</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+{% endblock %}

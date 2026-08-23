@@ -4,6 +4,7 @@
 <head>
   <meta charset="utf-8">
   <title>Prescription · {{ prescription.prescription_number }}</title>
+  <link rel="icon" href="data:,">
   <style>
     @page { size: A4; margin: 20mm; }
     * { box-sizing: border-box; }
@@ -21,7 +22,7 @@
     th { background: #f5f5f5; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
     .signature { margin-top: 40px; display: grid; grid-template-columns: 1fr 1fr; gap: 40px; }
     .signature div { border-top: 1px solid #333; padding-top: 8px; font-size: 12px; }
-    .no-print { display: none; }
+    .no-print { display: block; }
     @media print {
       body { padding: 0; }
       .no-print { display: none !important; }
@@ -35,7 +36,7 @@
     <img src="{{ clinic.logo.url }}" alt="{{ clinic.name }}">
     {% endif %}
     <h1>{{ clinic.name|default:"Eye Clinic" }}</h1>
-    <p>{{ clinic.address|default:"" }}</p>
+    <p>{{ clinic.address|default:"" }}{% if clinic.city %}, {{ clinic.city }}{% endif %}{% if clinic.region %}, {{ clinic.region }}{% endif %}</p>
     <p>{% if clinic.phone %}Tel: {{ clinic.phone }} · {% endif %}{% if clinic.email %}{{ clinic.email }}{% endif %}</p>
   </div>
 
@@ -44,6 +45,8 @@
     <div><strong>Prescription date</strong>{{ prescription.issue_date|date:"d M Y" }}</div>
     <div><strong>Type</strong>{{ prescription.get_prescription_type_display }}</div>
     <div><strong>Expires</strong>{{ prescription.valid_until|date:"d M Y" }}</div>
+    <div><strong>Prescription</strong>{{ prescription.prescription_number }}</div>
+    <div><strong>Status</strong>{{ prescription.lifecycle_status_label }}</div>
   </div>
 
   <h2>Prescription</h2>
@@ -57,7 +60,9 @@
       <tr><td>Axis</td><td>{% if prescription.od_axis %}{{ prescription.od_axis }}°{% else %}—{% endif %}</td><td>{% if prescription.os_axis %}{{ prescription.os_axis }}°{% else %}—{% endif %}</td></tr>
       <tr><td>Add</td><td>{{ prescription.od_add|default:"—" }}</td><td>{{ prescription.os_add|default:"—" }}</td></tr>
       <tr><td>Prism</td><td>{{ prescription.od_prism|default:"—" }}</td><td>{{ prescription.os_prism|default:"—" }}</td></tr>
+      <tr><td>Base</td><td>{{ prescription.od_base|default:"—" }}</td><td>{{ prescription.os_base|default:"—" }}</td></tr>
       <tr><td>PD</td><td colspan="2">{{ prescription.binocular_pd|default:"—" }} mm</td></tr>
+      <tr><td>Monocular PD</td><td>{{ prescription.od_monocular_pd|default:"—" }} mm</td><td>{{ prescription.os_monocular_pd|default:"—" }} mm</td></tr>
     </tbody>
   </table>
 

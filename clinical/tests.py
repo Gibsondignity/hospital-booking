@@ -24,9 +24,20 @@ from clinical.services import (
     finalize_examination,
     get_or_create_related,
     get_previous_prescription,
+    prepare_preconsultation,
     start_consultation,
 )
 from visits.models import Visit
+
+
+def add_primary_diagnosis(exam, user, name="Comprehensive eye examination"):
+    diagnosis, _ = Diagnosis.objects.get_or_create(name=name)
+    return ExaminationDiagnosis.objects.create(
+        examination=exam,
+        diagnosis=diagnosis,
+        is_primary=True,
+        created_by=user,
+    )
 
 
 class ConsultationWorkflowTests(ClinicTestCase):
@@ -99,6 +110,7 @@ class ClinicalExaminationTests(ClinicTestCase):
         exam = start_consultation(visit, self.clinician)
         exam.chief_complaint = "Headache"
         exam.save()
+        add_primary_diagnosis(exam, self.clinician)
         finalize_examination(exam, self.clinician)
         exam.refresh_from_db()
         self.assertEqual(exam.status, ClinicalExamination.Status.FINALIZED)
@@ -110,6 +122,7 @@ class ClinicalExaminationTests(ClinicTestCase):
         exam = start_consultation(visit, self.clinician)
         exam.chief_complaint = "Headache"
         exam.save()
+        add_primary_diagnosis(exam, self.clinician)
         finalize_examination(exam, self.clinician)
         exam.chief_complaint = "Changed"
         with self.assertRaises(Exception):
@@ -121,6 +134,7 @@ class ClinicalExaminationTests(ClinicTestCase):
         exam = start_consultation(visit, self.clinician)
         exam.chief_complaint = "Headache"
         exam.save()
+        add_primary_diagnosis(exam, self.clinician)
         finalize_examination(exam, self.clinician)
         with self.assertRaises(Exception):
             amend_finalized_examination(exam, self.receptionist)
@@ -260,6 +274,7 @@ class PrescriptionTests(ClinicTestCase):
             visit=visit,
             prescriber=self.clinician,
             issue_date=date.today(),
+            od_sphere=0,
         )
         expected = date.today() + timedelta(days=365)
         self.assertEqual(prescription.valid_until, expected)
@@ -275,6 +290,7 @@ class PrescriptionTests(ClinicTestCase):
             prescriber=self.clinician,
             issue_date=date.today(),
             valid_until=date.today() + timedelta(days=180),
+            od_sphere=0,
         )
         self.assertEqual(prescription.valid_until, date.today() + timedelta(days=180))
 
@@ -304,6 +320,7 @@ class PrescriptionTests(ClinicTestCase):
             prescriber=self.clinician,
             status=EyeglassPrescription.Status.ACTIVE,
             issue_date=date.today() - timedelta(days=30),
+            od_sphere=0,
         )
         visit2 = Visit.objects.create(patient=patient, created_by=self.receptionist)
         new_exam = ClinicalExamination.objects.create(patient=patient, visit=visit2, practitioner=self.clinician, created_by=self.clinician)
@@ -322,6 +339,7 @@ class PrescriptionTests(ClinicTestCase):
             status=EyeglassPrescription.Status.ACTIVE,
             issue_date=date.today() - timedelta(days=300),
             valid_until=date.today() + timedelta(days=5),
+            od_sphere=0,
         )
         qs = EyeglassPrescription.objects.expiring_soon(days=30)
         self.assertEqual(qs.count(), 1)
@@ -338,6 +356,7 @@ class PrescriptionTests(ClinicTestCase):
             status=EyeglassPrescription.Status.ACTIVE,
             issue_date=date.today() - timedelta(days=400),
             valid_until=date.today() - timedelta(days=1),
+            od_sphere=0,
         )
         qs = EyeglassPrescription.objects.expired()
         self.assertEqual(qs.count(), 1)
@@ -388,7 +407,7 @@ class FollowUpTests(ClinicTestCase):
         patient = self.make_patient()
         visit = Visit.objects.create(patient=patient, created_by=self.receptionist)
         exam = start_consultation(visit, self.clinician)
-        exam.examined_at = timezone.localdate() - timedelta(days=10)
+        exam.examined_at = timezone.now() - timedelta(days=10)
         exam.save()
         FollowUpRecommendation.objects.create(
             examination=exam,
@@ -473,6 +492,7 @@ class FinalizationIntegrityTests(ClinicTestCase):
         exam = start_consultation(visit, self.clinician)
         exam.chief_complaint = "Test"
         exam.save()
+        add_primary_diagnosis(exam, self.clinician)
         finalize_examination(exam, self.clinician)
         with self.assertRaises(Exception):
             finalize_examination(exam, self.clinician)
@@ -490,7 +510,331 @@ class FinalizationIntegrityTests(ClinicTestCase):
         exam = start_consultation(visit, self.clinician)
         exam.chief_complaint = "Test"
         exam.save()
+        add_primary_diagnosis(exam, self.clinician)
         finalize_examination(exam, self.clinician)
         exam.chief_complaint = "Changed"
         with self.assertRaises(Exception):
             exam.save()
+
+
+class ConsultationSecurityAndAssignmentTests(ClinicTestCase):
+    def test_start_assigns_unassigned_visit_and_syncs_appointment(self):
+        appointment = self.make_appointment(practitioner=None)
+        visit = Visit.objects.create(
+            patient=appointment.patient,
+            appointment=appointment,
+            practitioner=None,
+            created_by=self.receptionist,
+        )
+        exam = start_consultation(visit, self.clinician)
+        visit.refresh_from_db()
+        appointment.refresh_from_db()
+        self.assertEqual(visit.practitioner, self.clinician)
+        self.assertEqual(exam.practitioner, self.clinician)
+        self.assertEqual(appointment.status, appointment.Status.IN_CONSULTATION)
+
+    def test_practitioner_cannot_take_another_practitioners_visit(self):
+        User = get_user_model()
+        other = User.objects.create_user(username="other-clinician", role=StaffRole.OPHTHALMOLOGIST)
+        other.groups.add(Group.objects.get(name=StaffRole.OPHTHALMOLOGIST))
+        visit = Visit.objects.create(patient=self.make_patient(), practitioner=other, created_by=self.receptionist)
+        with self.assertRaisesMessage(Exception, "assigned to another practitioner"):
+            start_consultation(visit, self.clinician)
+        self.assertFalse(ClinicalExamination.objects.filter(visit=visit).exists())
+
+    def test_workspace_get_does_not_create_examination(self):
+        visit = Visit.objects.create(patient=self.make_patient(), practitioner=self.clinician, created_by=self.receptionist)
+        self.client.force_login(self.clinician)
+        response = self.client.get(reverse("clinical:consultation", args=[visit.pk]))
+        self.assertEqual(response.status_code, 404)
+        self.assertFalse(ClinicalExamination.objects.filter(visit=visit).exists())
+
+    def test_other_practitioner_cannot_open_draft_workspace(self):
+        visit = Visit.objects.create(patient=self.make_patient(), created_by=self.receptionist)
+        start_consultation(visit, self.clinician)
+        User = get_user_model()
+        other = User.objects.create_user(username="ophthalmologist-2", role=StaffRole.OPHTHALMOLOGIST)
+        other.groups.add(Group.objects.get(name=StaffRole.OPHTHALMOLOGIST))
+        self.client.force_login(other)
+        self.assertEqual(self.client.get(reverse("clinical:consultation", args=[visit.pk])).status_code, 403)
+        patient_response = self.client.get(reverse("patients:detail", args=[visit.patient.pk]))
+        self.assertNotIn(visit.clinical_examination, patient_response.context["examinations"])
+
+    def test_diagnosis_search_requires_authentication(self):
+        response = self.client.get(reverse("clinical:ajax_diagnoses"), {"q": "myopia"})
+        self.assertEqual(response.status_code, 302)
+
+
+class NurseObservationWorkflowTests(ClinicTestCase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        User = get_user_model()
+        cls.nurse = User.objects.create_user(username="clinical-nurse", role=StaffRole.NURSE)
+        cls.nurse.groups.add(Group.objects.get(name=StaffRole.NURSE))
+
+    def test_nurse_records_observations_without_starting_consultation(self):
+        visit = Visit.objects.create(patient=self.make_patient(), practitioner=self.clinician, created_by=self.receptionist)
+        self.client.force_login(self.nurse)
+        response = self.client.post(reverse("clinical:preconsultation_start", args=[visit.pk]))
+        self.assertRedirects(response, reverse("clinical:consultation", args=[visit.pk]))
+        visit.refresh_from_db()
+        self.assertEqual(visit.status, Visit.Status.WAITING)
+        response = self.client.post(
+            reverse("clinical:consultation", args=[visit.pk]),
+            {"section": "visual_acuity", "od_distance_unaided": "6/9", "os_distance_unaided": "6/12"},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(visit.clinical_examination.visual_acuity.od_distance_unaided, "6/9")
+
+    def test_nurse_cannot_save_history_or_diagnosis(self):
+        visit = Visit.objects.create(patient=self.make_patient(), practitioner=self.clinician, created_by=self.receptionist)
+        prepare_preconsultation(visit, self.nurse)
+        self.client.force_login(self.nurse)
+        response = self.client.post(
+            reverse("clinical:consultation", args=[visit.pk]),
+            {"section": "history", "chief_complaint": "Should not save"},
+        )
+        self.assertEqual(response.status_code, 302)
+        visit.clinical_examination.refresh_from_db()
+        self.assertEqual(visit.clinical_examination.chief_complaint, "")
+
+    def test_nurse_needs_assigned_practitioner(self):
+        visit = Visit.objects.create(patient=self.make_patient(), practitioner=None, created_by=self.receptionist)
+        with self.assertRaisesMessage(Exception, "Assign an optometrist or ophthalmologist"):
+            prepare_preconsultation(visit, self.nurse)
+
+
+class WorkspacePersistenceTests(ClinicTestCase):
+    def setUp(self):
+        super().setUp()
+        self.visit = Visit.objects.create(patient=self.make_patient(), practitioner=self.clinician, created_by=self.receptionist)
+        self.exam = start_consultation(self.visit, self.clinician)
+        self.client.force_login(self.clinician)
+
+    def test_native_date_inputs_render_iso_values(self):
+        response = self.client.get(reverse("clinical:consultation", args=[self.visit.pk]))
+        today = timezone.localdate()
+        self.assertContains(response, f'value="{today.isoformat()}"')
+        expected_expiry = today + timedelta(days=self.configuration.default_prescription_validity_days)
+        self.assertContains(response, f'value="{expected_expiry.isoformat()}"')
+
+    def test_invalid_visual_acuity_is_preserved_with_error(self):
+        response = self.client.post(
+            reverse("clinical:consultation", args=[self.visit.pk]),
+            {"section": "visual_acuity", "od_distance_unaided": "6/x", "os_distance_unaided": "6/9"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "6/x")
+        self.assertContains(response, "clinical acuity notation")
+
+    def test_posterior_findings_save_for_each_eye(self):
+        self.client.post(
+            reverse("clinical:consultation", args=[self.visit.pk]),
+            {"section": "findings_od", "posterior_normal": "True", "optic_disc": "Healthy rim", "cup_disc_ratio": "0.35", "macula": "Flat", "vessels": "Normal", "retina": "Attached", "vitreous": "Clear", "fundus_notes": "OD note"},
+        )
+        self.client.post(
+            reverse("clinical:consultation", args=[self.visit.pk]),
+            {"section": "findings_os", "posterior_normal": "False", "optic_disc": "Tilted", "cup_disc_ratio": "0.55", "macula": "Flat", "vessels": "Normal", "retina": "Attached", "vitreous": "Clear", "fundus_notes": "OS note"},
+        )
+        od = self.exam.eye_findings.get(eye="od")
+        os = self.exam.eye_findings.get(eye="os")
+        self.assertEqual(od.optic_disc, "Healthy rim")
+        self.assertEqual(os.optic_disc, "Tilted")
+        self.assertNotEqual(od.fundus_notes, os.fundus_notes)
+
+    def test_custom_diagnosis_can_be_primary_then_reassigned(self):
+        self.client.post(
+            reverse("clinical:consultation", args=[self.visit.pk]),
+            {"section": "diagnosis_add", "custom_name": "Compound myopic astigmatism", "is_primary": "on", "notes": ""},
+        )
+        first = self.exam.diagnoses.get()
+        second = Diagnosis.objects.create(name="Dry eye disease")
+        self.client.post(
+            reverse("clinical:consultation", args=[self.visit.pk]),
+            {"section": "diagnosis_add", "diagnosis": second.pk, "is_primary": "on", "custom_name": "", "notes": ""},
+        )
+        first.refresh_from_db()
+        self.assertFalse(first.is_primary)
+        self.assertTrue(self.exam.diagnoses.get(diagnosis=second).is_primary)
+
+    def test_prescription_uses_clinic_default_expiry_and_is_audited(self):
+        from clinic.models import AuditLog
+
+        self.configuration.default_prescription_validity_days = 180
+        self.configuration.save(update_fields=["default_prescription_validity_days"])
+        response = self.client.post(
+            reverse("clinical:consultation", args=[self.visit.pk]),
+            {"section": "prescription", "prescription_type": "distance", "issue_date": timezone.localdate(), "od_sphere": "0.00", "os_sphere": "-1.25"},
+        )
+        self.assertEqual(response.status_code, 302)
+        prescription = self.exam.eyeglass_prescription
+        self.assertEqual(prescription.valid_until, timezone.localdate() + timedelta(days=180))
+        self.assertTrue(AuditLog.objects.filter(action="prescription.created", resource_id=str(prescription.pk)).exists())
+
+    def test_first_referral_is_audited_as_created(self):
+        from clinic.models import AuditLog
+
+        response = self.client.post(
+            reverse("clinical:consultation", args=[self.visit.pk]),
+            {
+                "section": "assessment",
+                "referral_required": "on",
+                "referred_to": "Ophthalmologist",
+                "referral_facility": "Referral Centre",
+                "referral_reason": "Retinal review",
+                "referral_urgency": "soon",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(AuditLog.objects.filter(action="referral.created", resource_id=str(self.exam.pk)).exists())
+
+
+class FinalizationAndRecordProtectionTests(ClinicTestCase):
+    def setUp(self):
+        super().setUp()
+        self.visit = Visit.objects.create(patient=self.make_patient(), practitioner=self.clinician, created_by=self.receptionist)
+        self.exam = start_consultation(self.visit, self.clinician)
+        self.exam.chief_complaint = "Blurred distance vision"
+        self.exam.save()
+
+    def test_finalization_requires_primary_diagnosis(self):
+        with self.assertRaisesMessage(Exception, "Exactly one primary diagnosis"):
+            finalize_examination(self.exam, self.clinician)
+
+    def test_finalization_records_user_but_does_not_complete_visit(self):
+        add_primary_diagnosis(self.exam, self.clinician)
+        finalize_examination(self.exam, self.clinician)
+        self.exam.refresh_from_db()
+        self.visit.refresh_from_db()
+        self.assertEqual(self.exam.finalized_by, self.clinician)
+        self.assertEqual(self.visit.status, Visit.Status.IN_CONSULTATION)
+
+    def test_related_clinical_records_are_locked_after_finalization(self):
+        add_primary_diagnosis(self.exam, self.clinician)
+        visual_acuity = self.exam.visual_acuity
+        prescription = EyeglassPrescription.objects.create(
+            examination=self.exam,
+            patient=self.visit.patient,
+            visit=self.visit,
+            prescriber=self.clinician,
+            od_sphere=0,
+            status=EyeglassPrescription.Status.CANCELLED,
+        )
+        finalize_examination(self.exam, self.clinician)
+        visual_acuity.od_distance_unaided = "6/6"
+        with self.assertRaisesMessage(Exception, "finalized examination"):
+            visual_acuity.save()
+        prescription.notes = "Attempted change"
+        with self.assertRaisesMessage(Exception, "finalized examination"):
+            prescription.save()
+
+    def test_complete_visit_requires_finalized_examination(self):
+        with self.assertRaisesMessage(Exception, "Finalize the clinical examination"):
+            complete_visit(self.visit, self.clinician)
+
+    def test_explicit_completion_updates_linked_appointment(self):
+        appointment = self.make_appointment(patient=self.visit.patient)
+        self.visit.appointment = appointment
+        self.visit.save(update_fields=["appointment"])
+        add_primary_diagnosis(self.exam, self.clinician)
+        finalize_examination(self.exam, self.clinician)
+        complete_visit(self.visit, self.clinician)
+        self.visit.refresh_from_db()
+        appointment.refresh_from_db()
+        self.assertEqual(self.visit.status, Visit.Status.COMPLETED)
+        self.assertEqual(appointment.status, appointment.Status.COMPLETED)
+
+
+class ClinicalQueryServiceTests(ClinicTestCase):
+    def _follow_up(self, due_date):
+        visit = Visit.objects.create(patient=self.make_patient(), practitioner=self.clinician, created_by=self.receptionist)
+        exam = start_consultation(visit, self.clinician)
+        return FollowUpRecommendation.objects.create(examination=exam, patient=visit.patient, required=True, due_date=due_date)
+
+    def test_follow_up_due_today_due_soon_and_overdue_are_distinct(self):
+        today = timezone.localdate()
+        due_today = self._follow_up(today)
+        due_soon = self._follow_up(today + timedelta(days=5))
+        overdue_exam = start_consultation(
+            Visit.objects.create(patient=self.make_patient(), practitioner=self.clinician, created_by=self.receptionist),
+            self.clinician,
+        )
+        ClinicalExamination.objects.filter(pk=overdue_exam.pk).update(examined_at=timezone.now() - timedelta(days=10))
+        overdue_exam.refresh_from_db()
+        overdue = FollowUpRecommendation.objects.create(
+            examination=overdue_exam,
+            patient=overdue_exam.patient,
+            required=True,
+            due_date=today - timedelta(days=1),
+        )
+        self.assertQuerySetEqual(FollowUpRecommendation.objects.due_today(), [due_today])
+        self.assertQuerySetEqual(FollowUpRecommendation.objects.due_soon(days=7), [due_soon])
+        self.assertQuerySetEqual(FollowUpRecommendation.objects.overdue(), [overdue])
+
+    def test_active_past_expiry_has_expired_lifecycle(self):
+        visit = Visit.objects.create(patient=self.make_patient(), practitioner=self.clinician, created_by=self.receptionist)
+        exam = start_consultation(visit, self.clinician)
+        prescription = EyeglassPrescription.objects.create(
+            examination=exam,
+            patient=visit.patient,
+            visit=visit,
+            prescriber=self.clinician,
+            od_sphere=0,
+            issue_date=timezone.localdate() - timedelta(days=400),
+            valid_until=timezone.localdate() - timedelta(days=1),
+            status=EyeglassPrescription.Status.ACTIVE,
+        )
+        self.assertEqual(prescription.lifecycle_status, EyeglassPrescription.Status.EXPIRED)
+        self.assertIn(prescription, EyeglassPrescription.objects.expired())
+
+
+class RoleAndClinicalObjectPermissionTests(ClinicTestCase):
+    def _role_user(self, username, role):
+        User = get_user_model()
+        user = User.objects.create_user(username=username, role=role)
+        user.groups.add(Group.objects.get(name=role))
+        return user
+
+    def test_role_permission_matrix(self):
+        ophthalmologist = self._role_user("role-ophth", StaffRole.OPHTHALMOLOGIST)
+        nurse = self._role_user("role-nurse", StaffRole.NURSE)
+        optician = self._role_user("role-optician", StaffRole.OPTICIAN)
+        pharmacist = self._role_user("role-pharmacist", StaffRole.PHARMACIST)
+        self.assertTrue(ophthalmologist.has_perm("clinical.finalize_examination"))
+        self.assertTrue(nurse.has_perm("clinical.record_preconsult_observations"))
+        self.assertFalse(nurse.has_perm("clinical.add_examinationdiagnosis"))
+        self.assertTrue(optician.has_perm("clinical.view_finalized_prescription"))
+        self.assertFalse(optician.has_perm("clinical.view_clinicalexamination"))
+        self.assertFalse(pharmacist.has_perm("clinical.view_finalized_prescription"))
+        self.assertFalse(self.accountant.has_perm("clinical.view_clinicalexamination"))
+        self.assertFalse(self.receptionist.has_perm("clinical.view_clinicalexamination"))
+        self.assertTrue(self.administrator.has_perm("clinical.amend_finalized_examination"))
+
+    def test_optician_can_print_only_finalized_prescription(self):
+        optician = self._role_user("print-optician", StaffRole.OPTICIAN)
+        visit = Visit.objects.create(patient=self.make_patient(), practitioner=self.clinician, created_by=self.receptionist)
+        exam = start_consultation(visit, self.clinician)
+        exam.chief_complaint = "Blurred vision"
+        exam.save()
+        add_primary_diagnosis(exam, self.clinician)
+        prescription = EyeglassPrescription.objects.create(
+            examination=exam, patient=visit.patient, visit=visit, prescriber=self.clinician, od_sphere=-1,
+        )
+        self.client.force_login(optician)
+        self.assertEqual(self.client.get(reverse("clinical:prescription_print", args=[prescription.pk])).status_code, 404)
+        finalize_examination(exam, self.clinician)
+        response = self.client.get(reverse("clinical:prescription_print", args=[prescription.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, self.configuration.name)
+        self.assertNotContains(response, "Clinical notes")
+
+    def test_receptionist_patient_context_contains_no_clinical_querysets(self):
+        patient = self.make_patient()
+        visit = Visit.objects.create(patient=patient, practitioner=self.clinician, created_by=self.receptionist)
+        start_consultation(visit, self.clinician)
+        self.client.force_login(self.receptionist)
+        response = self.client.get(reverse("patients:detail", args=[patient.pk]))
+        self.assertFalse(response.context["can_view_clinical_history"])
+        self.assertEqual(list(response.context["examinations"]), [])
+        self.assertEqual(list(response.context["follow_ups"]), [])

@@ -21,11 +21,12 @@
     <a class="{% if active_tab == 'overview' %}active{% endif %}" href="?tab=overview">Overview</a>
     <a class="{% if active_tab == 'visits' %}active{% endif %}" href="?tab=visits">Visits</a>
     <a class="{% if active_tab == 'appointments' %}active{% endif %}" href="?tab=appointments">Appointments</a>
-    {% if perms.clinical.view_clinicalexamination %}
+    {% if can_view_clinical_history %}
     <a class="{% if active_tab == 'examinations' %}active{% endif %}" href="?tab=examinations">Eye examinations</a>
-    <a class="{% if active_tab == 'prescriptions' %}active{% endif %}" href="?tab=prescriptions">Prescriptions</a>
+    <a class="{% if active_tab == 'refractions' %}active{% endif %}" href="?tab=refractions">Refraction history</a>
     <a class="{% if active_tab == 'follow_ups' %}active{% endif %}" href="?tab=follow_ups">Follow-ups</a>
     {% endif %}
+    {% if can_view_prescriptions %}<a class="{% if active_tab == 'prescriptions' %}active{% endif %}" href="?tab=prescriptions">Prescriptions</a>{% endif %}
   </nav>
   {% if active_tab == 'overview' %}
     <div class="grid two-col">
@@ -74,30 +75,41 @@
       {% empty %}<tr><td colspan="6" class="empty">No eye examinations recorded.</td></tr>{% endfor %}
     </tbody></table></div>
   {% elif active_tab == 'prescriptions' %}
+    {% if can_view_prescriptions %}
     <div class="table-wrap"><table><thead><tr><th>Issue date</th><th>Type</th><th>Expiry</th><th>Status</th><th></th></tr></thead><tbody>
       {% for rx in prescriptions %}
         <tr>
           <td>{{ rx.issue_date|date:"d M Y" }}</td>
           <td>{{ rx.get_prescription_type_display }}</td>
           <td>{{ rx.valid_until|date:"d M Y" }}</td>
-          <td>{{ rx.get_status_display }}</td>
+          <td>{{ rx.lifecycle_status_label }}</td>
           <td>
-            <a href="{% url 'clinical:examination_detail' rx.examination.pk %}" class="btn">View</a>
+            {% if can_view_clinical_history %}<a href="{% url 'clinical:examination_detail' rx.examination.pk %}" class="btn">View</a>{% endif %}
             {% if perms.clinical.view_finalized_prescription %}<a href="{% url 'clinical:prescription_print' rx.pk %}" class="btn" target="_blank">Print</a>{% endif %}
           </td>
         </tr>
       {% empty %}<tr><td colspan="5" class="empty">No prescriptions recorded.</td></tr>{% endfor %}
     </tbody></table></div>
+    {% else %}<p class="empty">You do not have permission to view finalized prescriptions.</p>{% endif %}
+  {% elif active_tab == 'refractions' %}
+    {% if can_view_clinical_history %}
+    <div class="table-wrap"><table><thead><tr><th>Date</th><th>Visit</th><th>OD final refraction</th><th>OS final refraction</th><th>Final VA</th></tr></thead><tbody>
+      {% for refraction in refractions %}<tr><td>{{ refraction.examination.examined_at|date:"d M Y" }}</td><td><a href="{% url 'clinical:examination_detail' refraction.examination.pk %}">{{ refraction.examination.visit.visit_number }}</a></td><td>{{ refraction.od_sphere|default:"Plano" }} / {{ refraction.od_cylinder|default:"—" }} × {{ refraction.od_axis|default:"—" }} · Add {{ refraction.od_add|default:"—" }}</td><td>{{ refraction.os_sphere|default:"Plano" }} / {{ refraction.os_cylinder|default:"—" }} × {{ refraction.os_axis|default:"—" }} · Add {{ refraction.os_add|default:"—" }}</td><td>OD {{ refraction.od_visual_acuity|default:"—" }} · OS {{ refraction.os_visual_acuity|default:"—" }}</td></tr>
+      {% empty %}<tr><td colspan="5" class="empty">No final refractions recorded.</td></tr>{% endfor %}
+    </tbody></table></div>
+    {% else %}<p class="empty">You do not have permission to view refraction history.</p>{% endif %}
   {% elif active_tab == 'follow_ups' %}
+    {% if can_view_clinical_history %}
     <div class="table-wrap"><table><thead><tr><th>Due date</th><th>Reason</th><th>Status</th></tr></thead><tbody>
       {% for fu in follow_ups %}
         <tr>
           <td>{{ fu.due_date|date:"d M Y" }}</td>
           <td>{{ fu.reason|default:"—" }}</td>
-          <td>{% if fu.completed_at %}Completed{% else %}Pending{% endif %}</td>
+          <td>{{ fu.status_label }}</td>
         </tr>
       {% empty %}<tr><td colspan="3" class="empty">No follow-ups recorded.</td></tr>{% endfor %}
     </tbody></table></div>
+    {% else %}<p class="empty">You do not have permission to view clinical follow-ups.</p>{% endif %}
   {% else %}<p class="empty">This section will become available when its clinic module is implemented.</p>{% endif %}
 </section>
 {% endblock %}

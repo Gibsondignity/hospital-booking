@@ -2,6 +2,8 @@ from django.urls import reverse
 
 from appointment.models import Appointment
 from clinic.test_helpers import ClinicTestCase
+from clinical.models import Diagnosis, ExaminationDiagnosis
+from clinical.services import finalize_examination
 
 from .models import Visit
 
@@ -33,6 +35,12 @@ class VisitTests(ClinicTestCase):
         self.assertEqual(visit.status, Visit.Status.IN_CONSULTATION)
         self.assertEqual(appointment.status, Appointment.Status.IN_CONSULTATION)
         self.assertIsNotNone(visit.consultation_started_at)
+        examination = visit.clinical_examination
+        examination.chief_complaint = "Routine examination"
+        examination.save()
+        diagnosis = Diagnosis.objects.create(name="Routine eye examination")
+        ExaminationDiagnosis.objects.create(examination=examination, diagnosis=diagnosis, is_primary=True, created_by=self.clinician)
+        finalize_examination(examination, self.clinician)
         self.client.post(reverse("visits:status", args=[visit.pk]), {"status": "completed"})
         visit.refresh_from_db()
         appointment.refresh_from_db()

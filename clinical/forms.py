@@ -1,15 +1,13 @@
 """Formsets and helpers for the clinical consultation workspace."""
 
 from django import forms
-from django.forms import inlineformset_factory
-
 from accounts.forms import StyledFormMixin
 from .models import (
     ClinicalExamination,
+    Diagnosis,
     EyeglassPrescription,
     EyeFinding,
     EyeMeasurement,
-    ExaminationDiagnosis,
     FollowUpRecommendation,
     Refraction,
     VisualAcuity,
@@ -23,7 +21,10 @@ class ClinicalSectionForm(StyledFormMixin, forms.ModelForm):
             if isinstance(field.widget, forms.Textarea):
                 field.widget.attrs.setdefault("rows", 2)
             if isinstance(field, forms.DateField):
-                field.widget = forms.DateInput(attrs={"type": "date", "class": "form-control"})
+                field.widget = forms.DateInput(
+                    format="%Y-%m-%d",
+                    attrs={"type": "date", "class": "form-control"},
+                )
 
 
 class HistoryForm(ClinicalSectionForm):
@@ -109,14 +110,25 @@ class FollowUpForm(ClinicalSectionForm):
 
 
 class DiagnosisForm(StyledFormMixin, forms.Form):
-    name = forms.CharField(max_length=180, label="Diagnosis")
+    diagnosis = forms.ModelChoiceField(
+        queryset=Diagnosis.objects.none(),
+        required=False,
+        label="Diagnosis catalogue",
+    )
+    custom_name = forms.CharField(
+        max_length=180,
+        required=False,
+        label="Or add a custom diagnosis",
+    )
     is_primary = forms.BooleanField(required=False, initial=True, label="Primary diagnosis")
+    notes = forms.CharField(required=False, widget=forms.Textarea(attrs={"rows": 2}))
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["diagnosis"].queryset = Diagnosis.objects.filter(is_active=True).order_by("name")
 
-ExaminationDiagnosisFormSet = inlineformset_factory(
-    ClinicalExamination,
-    ExaminationDiagnosis,
-    fields=("diagnosis", "is_primary", "notes"),
-    extra=1,
-    can_delete=True,
-)
+    def clean(self):
+        cleaned = super().clean()
+        if bool(cleaned.get("diagnosis")) == bool(cleaned.get("custom_name", "").strip()):
+            raise forms.ValidationError("Select a catalogue diagnosis or enter one custom diagnosis.")
+        return cleaned

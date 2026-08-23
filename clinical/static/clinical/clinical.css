@@ -1,0 +1,49 @@
+.clinical-tabs { display: flex; gap: 4px; border-bottom: 2px solid var(--line); margin-bottom: 16px; overflow-x: auto; }
+.clinical-tabs .tab-btn { padding: 10px 16px; border: 0; background: none; color: var(--muted); cursor: pointer; font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; border-bottom: 3px solid transparent; margin-bottom: -2px; }
+.clinical-tabs .tab-btn.active { color: var(--teal); border-bottom-color: var(--teal); }
+.tab-panel { display: none; }
+.tab-panel.active { display: block; }
+.eye-table { width: 100%; border-collapse: collapse; }
+.eye-table th, .eye-table td { padding: 8px; border: 1px solid var(--line); text-align: left; vertical-align: top; }
+.eye-table th { background: var(--paper); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.eye-table td:first-child { font-weight: 600; width: 160px; background: #fafcfe; }
+.eye-table input, .eye-table select, .eye-table textarea { width: 100%; min-width: 72px; }
+.context-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; padding: 14px 18px; }
+.context-item .muted { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: .04em; }
+.context-item strong { display: block; font-size: 13px; margin-top: 2px; }
+.clinical-hero { padding: 16px 18px; background: linear-gradient(135deg, var(--navy), #1a3a55); color: #fff; }
+.clinical-hero-row, .clinical-action-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+.clinical-hero h2 { margin: 0; font-size: 18px; }
+.clinical-hero-meta { font-size: 12px; opacity: .85; }
+.two-eye, .review-grid, .clinical-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.eye-card, .review-block { min-width: 0; padding: 14px; background: var(--paper); border-radius: 9px; }
+.eye-card { background: var(--white); border: 1px solid var(--line); }
+.eye-card h4, .review-block h4 { margin: 0 0 9px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.clinical-form-grid, .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.clinical-form-grid .full, .form-grid .full { grid-column: 1 / -1; }
+.clinical-form-grid label, .form-grid label { display: block; margin-bottom: 4px; font-size: 11px; font-weight: 600; }
+.clinical-form-grid input:not([type="checkbox"]), .clinical-form-grid select, .clinical-form-grid textarea,
+.form-grid input:not([type="checkbox"]), .form-grid select, .form-grid textarea { width: 100%; }
+.clinical-actions, .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.clinical-errors { margin-bottom: 16px; background: #fff0f1; color: var(--red); }
+.clinical-errors ul { margin: 0; padding-left: 18px; }
+.previous-rx { padding: 12px; border: 1px solid #bce3e3; background: #eef9f9; border-radius: 9px; margin-bottom: 16px; }
+.clinical-readout { margin: 0; padding: 0; list-style: none; }
+.clinical-readout li { padding: 5px 0; border-bottom: 1px solid var(--line); }
+.clinical-readout li:last-child { border-bottom: 0; }
+.clinical-muted-note { font-size: 11px; color: var(--muted); }
+.btn-danger { background: var(--red); border-color: var(--red); color: #fff; }
+.badge-draft { background: #fff7e6; color: var(--amber); }
+.badge-in_progress { background: #edf5ff; color: var(--blue); }
+.badge-finalized { background: #eaf7f1; color: var(--green); }
+
+@media (max-width: 768px) {
+  .two-eye, .review-grid, .clinical-detail-grid, .clinical-form-grid, .form-grid { grid-template-columns: 1fr; }
+  .context-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .eye-table { font-size: 12px; }
+  .eye-table th, .eye-table td { padding: 6px 4px; }
+}
+
+@media (max-width: 430px) {
+  .context-bar { grid-template-columns: 1fr 1fr; }
+}

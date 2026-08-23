@@ -24,6 +24,8 @@ button, input { font: inherit; }
 svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 /* Application shell */
+.mobile-overlay { display: none; }
+
 .app-shell {
   min-height: 100vh;
   display: grid;
