@@ -9,7 +9,17 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 # Load local development settings when present. Values already exported by the
 # shell or deployment platform take precedence over the .env file.
+_HOST_ENVIRONMENT = dict(os.environ)
 load_dotenv(BASE_DIR / ".env")
+
+
+def _environment_alias(primary, legacy, *, default=""):
+    for environment in (_HOST_ENVIRONMENT, os.environ):
+        for name in (primary, legacy):
+            value = environment.get(name)
+            if value:
+                return value
+    return default
 
 DEBUG = os.environ.get("DJANGO_DEBUG", "False").lower() in {"1", "true", "yes"}
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
@@ -22,13 +32,20 @@ if not SECRET_KEY:
         raise ImproperlyConfigured("DJANGO_SECRET_KEY must be configured when DEBUG is disabled.")
 ALLOWED_HOSTS = [host.strip() for host in os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if host.strip()]
 
-ARKESSEL_API_KEY = os.environ.get("ARKESSEL_API_KEY", "")
-ARKESSEL_SENDER_ID = os.environ.get("ARKESSEL_SENDER_ID", "EyeClinic")
+# The corrected spelling takes precedence; keep the older project spelling as
+# a fallback for deployments that already exported it.
+ARKESEL_API_KEY = _environment_alias("ARKESEL_API_KEY", "ARKESSEL_API_KEY")
+ARKESEL_SENDER_ID = _environment_alias("ARKESEL_SENDER_ID", "ARKESSEL_SENDER_ID", default="EyeClinic")
+ARKESSEL_API_KEY = ARKESEL_API_KEY
+ARKESSEL_SENDER_ID = ARKESEL_SENDER_ID
+ARKESEL_WEBHOOK_SECRET = os.environ.get("ARKESEL_WEBHOOK_SECRET", "")
+ARKESEL_DELIVERY_CALLBACK_URL = os.environ.get("ARKESEL_DELIVERY_CALLBACK_URL", "")
 SMS_PROVIDER = os.environ.get("SMS_PROVIDER", "arkesel")
 
 TAILWIND_APP_NAME = "theme"
 AUTH_USER_MODEL = "accounts.CustomUser"
 LOGIN_URL = "/accounts/login/"
+LOGIN_REDIRECT_URL = "dashboard:home"
 LOGOUT_URL = "/accounts/logout/"
 LOGOUT_REDIRECT_URL = "/accounts/login/"
 
@@ -41,6 +58,7 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "tailwind",
     "theme",
+    "public_site",
     "clinic",
     "patients",
     "dashboard",

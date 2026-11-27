@@ -1,0 +1,3 @@
+{% extends "public_site/base.html" %}
+{% block title %}Request received{% endblock %}
+{% block content %}<section class="received-wrap page-width"><div class="received-card"><span class="received-icon" aria-hidden="true">✓</span><p class="eyebrow eyebrow-dark">Request received</p><h1>Thank you for contacting us.</h1><p>Your appointment request has been sent to reception. The clinic will contact you using the details you provided to confirm availability. This is not a confirmed appointment.</p>{% if clinic_configuration.phone %}<p>Need help sooner? Call <a href="tel:{{ clinic_configuration.phone }}">{{ clinic_configuration.phone }}</a>.</p>{% endif %}<a class="button button-dark" href="{% url 'public_site:home' %}">Return to home</a></div></section>{% endblock %}

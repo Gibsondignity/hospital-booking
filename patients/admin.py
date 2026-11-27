@@ -15,3 +15,7 @@ class PatientAdmin(admin.ModelAdmin):
     search_fields = ("patient_number", "first_name", "last_name", "phone", "national_id")
     readonly_fields = ("patient_number", "registered_at", "updated_at")
     inlines = (PatientMedicalHistoryInline,)
+
+    def has_add_permission(self, request):
+        # New patients must use the audited transactional registration flow.
+        return False

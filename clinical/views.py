@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 
+from django import forms as django_forms
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
@@ -19,36 +20,45 @@ from accounts.models import StaffRole
 from clinic.auth import clinic_permission_required
 from clinic.models import ClinicConfiguration
 from clinic.services import log_event
+from dashboard.modal import form_saved_response, is_modal_request, render_dashboard_form
 from visits.models import Visit
 
 from .forms import (
     AssessmentForm,
     DiagnosisForm,
+    ExaminationAmendmentForm,
     EyeFindingForm,
     FollowUpForm,
     HistoryForm,
     MeasurementForm,
+    PatientSummaryReleaseForm,
     PrescriptionForm,
     RefractionForm,
     VisualAcuityForm,
 )
 from .models import (
+    ClinicalAmendment,
     ClinicalExamination,
     Diagnosis,
     EyeglassPrescription,
+    EyeglassPrescriptionIssue,
     EyeFinding,
     ExaminationDiagnosis,
     FollowUpRecommendation,
+    PatientExaminationSummary,
     Refraction,
 )
 from .services import (
     amend_finalized_examination,
     complete_visit,
+    copy_final_refraction_to_prescription,
     create_follow_up_appointment,
     finalize_examination,
+    finalize_prescription as issue_prescription,
     get_or_create_related,
     get_previous_prescription,
     prepare_preconsultation,
+    release_patient_summary,
     save_draft,
     start_consultation,
 )
@@ -67,6 +77,7 @@ FULL_EDIT_SECTIONS = {
     "diagnosis_primary",
     "assessment",
     "prescription",
+    "copy_final_refraction",
     "follow_up",
     "draft",
     "finalize",
@@ -190,9 +201,7 @@ def prescription_list(request):
     ).prefetch_related("optical_orders")
     if not request.user.has_perm("clinical.view_eyeglassprescription"):
         prescriptions = prescriptions.filter(
-            examination__status=ClinicalExamination.Status.FINALIZED,
-            status__in=[EyeglassPrescription.Status.ACTIVE, EyeglassPrescription.Status.EXPIRED,
-                        EyeglassPrescription.Status.SUPERSEDED],
+            issues__isnull=False,
         )
     elif not request.user.is_clinic_administrator:
         prescriptions = prescriptions.filter(
@@ -216,7 +225,7 @@ def prescription_list(request):
         prescriptions = prescriptions.filter(issue_date__gte=date_from)
     if parse_date(date_to):
         prescriptions = prescriptions.filter(issue_date__lte=date_to)
-    page = Paginator(prescriptions, 20).get_page(request.GET.get("page"))
+    page = Paginator(prescriptions.distinct(), 20).get_page(request.GET.get("page"))
     return render(request, "clinical/prescription_list.html", {
         "page_obj": page, "query": query, "selected_status": status,
         "selected_practitioner": prescriber, "date_from": date_from, "date_to": date_to,
@@ -231,19 +240,18 @@ def prescription_detail(request, pk):
         raise PermissionDenied
     prescriptions = EyeglassPrescription.objects.select_related(
         "patient", "visit", "examination", "prescriber"
-    ).prefetch_related("optical_orders")
+    ).prefetch_related("optical_orders", "issues")
     if not request.user.has_perm("clinical.view_eyeglassprescription"):
         prescriptions = prescriptions.filter(
-            examination__status=ClinicalExamination.Status.FINALIZED,
-            status__in=[EyeglassPrescription.Status.ACTIVE, EyeglassPrescription.Status.EXPIRED,
-                        EyeglassPrescription.Status.SUPERSEDED],
+            issues__isnull=False,
         )
     elif not request.user.is_clinic_administrator:
         prescriptions = prescriptions.filter(
             Q(examination__status=ClinicalExamination.Status.FINALIZED) | Q(prescriber=request.user)
         )
-    prescription = get_object_or_404(prescriptions, pk=pk)
-    return render(request, "clinical/prescription_detail.html", {"prescription": prescription})
+    prescription = get_object_or_404(prescriptions.distinct(), pk=pk)
+    issue = prescription.issues.order_by("-version").first() if not request.user.has_perm("clinical.view_eyeglassprescription") else None
+    return render(request, "clinical/prescription_detail.html", {"prescription": prescription, "issue": issue})
 
 
 @login_required
@@ -336,6 +344,26 @@ def _form_error_messages(form):
         label = form.fields[field].label if field in form.fields else "Form"
         errors.extend(f"{label}: {error}" for error in field_errors)
     return errors
+
+
+def _section_summary(instance, form):
+    """Return the saved values for a clinical section in a compact read view."""
+    if instance is None or instance.pk is None:
+        return []
+    values = []
+    for name, field in form.fields.items():
+        if not hasattr(instance, name):
+            continue
+        value = getattr(instance, name)
+        if isinstance(field, django_forms.BooleanField):
+            display_value = "Yes" if value else "No"
+        elif value in (None, ""):
+            continue
+        else:
+            display_method = getattr(instance, f"get_{name}_display", None)
+            display_value = display_method() if callable(display_method) else value
+        values.append({"label": field.label or name.replace("_", " ").title(), "value": display_value})
+    return values
 
 
 @login_required
@@ -445,6 +473,17 @@ def consultation_workspace(request, visit_pk):
     can_edit = _can_edit_examination(request.user, examination)
     limited_mode = limited_access and not full_access
     can_finalize = can_edit and request.user.has_perm("clinical.finalize_examination")
+    editable_sections = set(LIMITED_EDIT_SECTIONS if limited_mode else FULL_EDIT_SECTIONS)
+    if not can_edit and not limited_mode:
+        editable_sections.clear()
+    modal_section = request.GET.get("edit", "")
+    editable_form_sections = {
+        "history", "visual_acuity", "refraction_objective", "refraction_subjective",
+        "measurements", "findings_od", "findings_os", "diagnosis_add", "assessment",
+        "prescription", "follow_up",
+    }
+    if modal_section and (modal_section not in editable_form_sections or modal_section not in editable_sections):
+        raise PermissionDenied
 
     prescription_instance = ctx["prescription"]
     prescription_initial = None
@@ -479,11 +518,17 @@ def consultation_workspace(request, visit_pk):
         "follow_up_form": FollowUpForm(instance=follow_up_instance),
         "diagnosis_form": DiagnosisForm(),
     }
-    active_section = request.POST.get("section", "history") if request.method == "POST" else "history"
+    active_section = (
+        request.POST.get("section", "history")
+        if request.method == "POST"
+        else request.GET.get("edit") or request.GET.get("section", "history")
+    )
     form_errors = []
 
     if request.method == "POST":
         section = request.POST.get("section", "")
+        if section in editable_form_sections:
+            modal_section = section
         allowed_sections = LIMITED_EDIT_SECTIONS if limited_mode else FULL_EDIT_SECTIONS
         if section not in allowed_sections or (not limited_mode and not can_edit and section != "finalize"):
             messages.error(request, "This action is not permitted.")
@@ -554,8 +599,21 @@ def consultation_workspace(request, visit_pk):
                         metadata={"visit_number": visit.visit_number, "urgency": saved.referral_urgency},
                     )
                 messages.success(request, "Clinical section saved.")
-                return redirect(f"{request.path}?section={section}")
+                next_section = {
+                    "refraction_objective": "refraction", "refraction_subjective": "refraction",
+                    "findings_od": "findings", "findings_os": "findings",
+                }.get(section, section)
+                return form_saved_response(request, f"{request.path}?section={next_section}")
             form_errors = _form_error_messages(bound_form)
+
+        elif section == "copy_final_refraction":
+            try:
+                copy_final_refraction_to_prescription(examination, request.user)
+            except ValidationError as exc:
+                messages.error(request, "; ".join(exc.messages))
+                return redirect(f"{request.path}?section=prescription")
+            messages.success(request, "Final refraction copied to the draft. Review each value before issue.")
+            return redirect(f"{request.path}?edit=prescription")
 
         elif section == "diagnosis_add":
             active_section = "diagnosis"
@@ -596,7 +654,7 @@ def consultation_workspace(request, visit_pk):
                         resource=entry,
                         metadata={"visit_number": visit.visit_number, "primary": entry.is_primary},
                     )
-                    return redirect(f"{request.path}?section=diagnosis")
+                    return form_saved_response(request, f"{request.path}?section=diagnosis")
             else:
                 form_errors = _form_error_messages(form)
 
@@ -660,6 +718,18 @@ def consultation_workspace(request, visit_pk):
         "draft": "review",
     }.get(active_section, active_section)
     ctx.update(forms)
+    section_summaries = {
+        "history": _section_summary(examination, forms["history_form"]),
+        "visual_acuity": _section_summary(related["visual_acuity"], forms["visual_acuity_form"]),
+        "refraction_objective": _section_summary(ctx["refraction_objective"], forms["refraction_objective_form"]),
+        "refraction_subjective": _section_summary(ctx["refraction_subjective"], forms["refraction_subjective_form"]),
+        "measurements": _section_summary(related["measurements"], forms["measurements_form"]),
+        "findings_od": _section_summary(ctx["findings_od"], forms["findings_od_form"]),
+        "findings_os": _section_summary(ctx["findings_os"], forms["findings_os_form"]),
+        "assessment": _section_summary(examination, forms["assessment_form"]),
+        "prescription": _section_summary(ctx["prescription"], forms["prescription_form"]),
+        "follow_up": _section_summary(ctx["follow_up"], forms["follow_up_form"]),
+    }
     ctx.update(
         {
             "visit": visit,
@@ -671,11 +741,25 @@ def consultation_workspace(request, visit_pk):
             "limited_mode": limited_mode,
             "active_tab": active_tab,
             "form_errors": form_errors,
-            "page_title": "Clinical consultation",
+            "modal_section": modal_section,
+            "editable_sections": editable_sections,
+            "section_summaries": section_summaries,
+            "page_title": (
+                "Edit " + {
+                    "history": "complaint & history", "visual_acuity": "visual acuity",
+                    "refraction_objective": "objective refraction", "refraction_subjective": "final refraction",
+                    "measurements": "measurements & IOP", "findings_od": "OD eye findings",
+                    "findings_os": "OS eye findings", "diagnosis_add": "diagnosis",
+                    "assessment": "assessment & clinical notes", "prescription": "eyeglass prescription",
+                    "follow_up": "follow-up recommendation",
+                }.get(modal_section, "clinical section")
+                if modal_section and is_modal_request(request)
+                else "Clinical consultation"
+            ),
             "patient_context": _patient_context(visit.patient, request.user),
         }
     )
-    return render(request, "clinical/consultation_workspace.html", ctx)
+    return render_dashboard_form(request, "clinical/consultation_workspace.html", ctx)
 
 
 @login_required
@@ -689,6 +773,7 @@ def examination_detail(request, pk):
     if not _can_view_examination(request.user, examination):
         raise PermissionDenied
     ctx = _examination_context(examination)
+    latest_summary = examination.patient_summaries.order_by("-version").first()
     ctx.update(
         {
             "examination": examination,
@@ -701,6 +786,26 @@ def examination_detail(request, pk):
                 and request.user.has_perm("visits.change_visit")
                 and _owns_examination(request.user, examination)
             ),
+            "can_finalize_prescription": (
+                examination.status == ClinicalExamination.Status.FINALIZED
+                and ctx["prescription"] is not None
+                and ctx["prescription"].status == EyeglassPrescription.Status.DRAFT
+                and request.user.has_perm("clinical.finalize_prescription")
+                and request.user.is_clinician
+                and examination.practitioner_id == request.user.pk
+                and ctx["prescription"].prescriber_id == request.user.pk
+            ),
+            "can_release_patient_summary": (
+                examination.status == ClinicalExamination.Status.FINALIZED
+                and request.user.has_perm("clinical.release_patient_summary")
+                and request.user.is_clinician
+                and examination.practitioner_id == request.user.pk
+            ),
+            "can_view_patient_summary": request.user.has_perm("clinical.view_patient_summary"),
+            "latest_patient_summary": latest_summary,
+            "prescription_issues": (ctx["prescription"].issues.select_related("amendment", "issued_by") if ctx["prescription"] else []),
+            "summary_release_form": PatientSummaryReleaseForm(),
+            "amendment_form": ExaminationAmendmentForm(),
         }
     )
     return render(request, "clinical/examination_detail.html", ctx)
@@ -710,13 +815,64 @@ def examination_detail(request, pk):
 @require_POST
 def examination_amend(request, pk):
     examination = get_object_or_404(ClinicalExamination, pk=pk)
+    form = ExaminationAmendmentForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, "Enter a correction reason of at least five characters.")
+        return redirect("clinical:examination_detail", pk=pk)
     try:
-        amend_finalized_examination(examination, request.user, reason=request.POST.get("reason", ""))
-        messages.success(request, "Examination reopened for amendment.")
+        amend_finalized_examination(examination, request.user, reason=form.cleaned_data["reason"])
+        messages.success(request, "Examination reopened. The correction reason and author were recorded.")
     except ValidationError as exc:
         messages.error(request, "; ".join(exc.messages))
         return redirect("clinical:examination_detail", pk=pk)
     return redirect("clinical:consultation", visit_pk=examination.visit.pk)
+
+
+@clinic_permission_required("clinical.finalize_prescription")
+@require_POST
+def prescription_finalize(request, pk):
+    prescription = get_object_or_404(EyeglassPrescription.objects.select_related("examination"), pk=pk)
+    try:
+        issue = issue_prescription(prescription, request.user)
+        messages.success(request, f"Prescription {prescription.prescription_number} version {issue.version} issued.")
+    except ValidationError as exc:
+        messages.error(request, "; ".join(exc.messages))
+    return redirect("clinical:examination_detail", pk=prescription.examination_id)
+
+
+@clinic_permission_required("clinical.release_patient_summary")
+@require_POST
+def patient_summary_release(request, pk):
+    examination = get_object_or_404(ClinicalExamination, pk=pk)
+    form = PatientSummaryReleaseForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, "Correct the patient summary fields and try again.")
+        return redirect("clinical:examination_detail", pk=pk)
+    try:
+        summary = release_patient_summary(examination, request.user, **form.cleaned_data)
+        messages.success(request, f"Patient-facing summary version {summary.version} released.")
+        return redirect("clinical:patient_summary", pk=pk)
+    except ValidationError as exc:
+        messages.error(request, "; ".join(exc.messages))
+        return redirect("clinical:examination_detail", pk=pk)
+
+
+@clinic_permission_required("clinical.view_patient_summary")
+def patient_summary(request, pk):
+    examination = get_object_or_404(
+        ClinicalExamination.objects.select_related("patient", "visit", "practitioner"), pk=pk
+    )
+    versions = examination.patient_summaries.all()
+    version = request.GET.get("version", "").strip()
+    if version.isdigit():
+        summary = get_object_or_404(versions, version=int(version))
+    else:
+        summary = get_object_or_404(versions.order_by("-version"))
+    return render(request, "clinical/patient_summary.html", {
+        "examination": examination,
+        "summary": summary,
+        "clinic": ClinicConfiguration.active(),
+    })
 
 
 @clinic_permission_required("visits.change_visit")
@@ -736,27 +892,18 @@ def visit_complete(request, visit_pk):
 
 @clinic_permission_required("clinical.view_finalized_prescription")
 def prescription_print(request, pk):
-    prescription = get_object_or_404(
-        EyeglassPrescription.objects.select_related(
-            "patient", "visit", "examination", "prescriber", "prescriber__staff_profile"
-        ).filter(
-            examination__status=ClinicalExamination.Status.FINALIZED,
-            status__in=[
-                EyeglassPrescription.Status.ACTIVE,
-                EyeglassPrescription.Status.EXPIRED,
-                EyeglassPrescription.Status.SUPERSEDED,
-            ]
-        ),
-        pk=pk,
-    )
+    issues = EyeglassPrescriptionIssue.objects.select_related("prescription", "prescription__patient", "prescription__examination")
+    version = request.GET.get("version", "").strip()
+    if version.isdigit():
+        issue = get_object_or_404(issues, prescription_id=pk, version=int(version))
+    else:
+        issue = get_object_or_404(issues.filter(prescription_id=pk).order_by("-version"))
     return render(
         request,
         "clinical/prescription_print.html",
         {
-            "prescription": prescription,
-            "clinic": ClinicConfiguration.active(),
-            "patient": prescription.patient,
-            "prescriber": prescription.prescriber,
+            "issue": issue,
+            "snapshot": issue.snapshot,
         },
     )
 

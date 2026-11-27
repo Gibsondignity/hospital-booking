@@ -1,16 +1,19 @@
 from django.contrib import messages
 from django.core.paginator import Paginator
 from django.db.models import Q
+from django.views.decorators.http import require_GET
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 
 from clinic.auth import clinic_permission_required
 from clinic.services import log_event
+from dashboard.modal import form_saved_response, render_dashboard_form
 
-from clinical.models import ClinicalExamination, EyeglassPrescription, FollowUpRecommendation, Refraction
+from clinical.models import ClinicalExamination, EyeglassPrescriptionIssue, FollowUpRecommendation, Refraction
 
 from .forms import PatientForm, PatientMedicalHistoryForm
 from .models import Patient, PatientMedicalHistory
+from .registration import patient_for_registration_key, register_patient
 
 
 @clinic_permission_required("patients.view_patient")
@@ -21,17 +24,33 @@ def patient_list(request):
     return render(request, "patients/list.html", {"page_obj": page, "query": query})
 
 
+@clinic_permission_required("patients.view_patient")
+@require_GET
+def patient_lookup(request):
+    query = (request.GET.get("q") or request.GET.get("patient_search") or "").strip()[:80]
+    if len(query) < 2:
+        return render(request, "patients/_search_results.html", {"query": query, "page_obj": None})
+    matches = Patient.objects.filter(is_active=True).search(query).order_by("last_name", "first_name", "patient_number")
+    page = Paginator(matches, 8).get_page(request.GET.get("page"))
+    return render(request, "patients/_search_results.html", {"query": query, "page_obj": page})
+
+
 @clinic_permission_required("patients.add_patient")
 def patient_create(request):
+    if request.method == "POST":
+        replay = patient_for_registration_key(request.POST.get("registration_key"))
+        if replay:
+            messages.info(request, f"Patient {replay.patient_number} was already registered from this form.")
+            return form_saved_response(request, replay)
     form = PatientForm(request.POST or None, request.FILES or None)
     if request.method == "POST" and form.is_valid():
-        patient = form.save(commit=False)
-        patient.registered_by = request.user
-        patient.save()
-        log_event(actor=request.user, action="patient.created", resource=patient)
-        messages.success(request, f"Patient {patient.patient_number} registered successfully.")
-        return redirect(patient)
-    return render(request, "patients/form.html", {"form": form, "page_title": "Register patient", "duplicate_candidates": getattr(form, "duplicate_candidates", [])})
+        patient, created = register_patient(form=form, actor=request.user)
+        if created:
+            messages.success(request, f"Patient {patient.patient_number} registered successfully.")
+        else:
+            messages.info(request, f"Patient {patient.patient_number} was already registered from this form.")
+        return form_saved_response(request, patient)
+    return render_dashboard_form(request, "patients/form.html", {"form": form, "page_title": "Register patient", "duplicate_candidates": getattr(form, "duplicate_candidates", [])})
 
 
 @clinic_permission_required("patients.view_patient")
@@ -78,20 +97,12 @@ def patient_detail(request, pk):
             .select_related("examination")
             .order_by("-due_date")[:10]
         )
-    prescriptions = EyeglassPrescription.objects.none()
+    prescription_issues = EyeglassPrescriptionIssue.objects.none()
     if can_view_prescriptions:
-        prescriptions = (
-            EyeglassPrescription.objects.filter(
-                patient=patient,
-                examination__status=ClinicalExamination.Status.FINALIZED,
-                status__in=[
-                    EyeglassPrescription.Status.ACTIVE,
-                    EyeglassPrescription.Status.EXPIRED,
-                    EyeglassPrescription.Status.SUPERSEDED,
-                ],
-            )
-            .select_related("examination")
-            .order_by("-issue_date")[:10]
+        prescription_issues = (
+            EyeglassPrescriptionIssue.objects.filter(prescription__patient=patient)
+            .select_related("prescription", "prescription__examination", "issued_by")
+            .order_by("-issued_at")[:20]
         )
     optical_orders = []
     can_view_optical = request.user.has_perm("optical.view_opticalorder")
@@ -112,7 +123,7 @@ def patient_detail(request, pk):
         "medical_history": medical_history,
         "examinations": examinations,
         "refractions": refractions,
-        "prescriptions": prescriptions,
+        "prescription_issues": prescription_issues,
         "follow_ups": follow_ups,
         "can_view_clinical_history": can_view_clinical_history,
         "can_view_prescriptions": can_view_prescriptions,
@@ -131,18 +142,20 @@ def patient_update(request, pk):
         patient = form.save()
         log_event(actor=request.user, action="patient.updated", resource=patient)
         messages.success(request, "Patient information updated.")
-        return redirect(patient)
-    return render(request, "patients/form.html", {"form": form, "page_title": "Update patient", "patient": patient, "duplicate_candidates": getattr(form, "duplicate_candidates", [])})
+        return form_saved_response(request, patient)
+    return render_dashboard_form(request, "patients/form.html", {"form": form, "page_title": "Update patient", "patient": patient, "duplicate_candidates": getattr(form, "duplicate_candidates", [])})
 
 
 @clinic_permission_required("patients.change_patientmedicalhistory")
 def medical_history_update(request, pk):
     patient = get_object_or_404(Patient, pk=pk)
-    history, _ = PatientMedicalHistory.objects.get_or_create(patient=patient)
+    history = PatientMedicalHistory.objects.filter(patient=patient).first()
+    if history is None:
+        history = PatientMedicalHistory(patient=patient)
     form = PatientMedicalHistoryForm(request.POST or None, instance=history)
     if request.method == "POST" and form.is_valid():
         history = form.save()
         log_event(actor=request.user, action="patient.medical_history_updated", resource=history)
         messages.success(request, "Medical history updated.")
-        return redirect(patient)
-    return render(request, "shared/form.html", {"form": form, "page_title": f"Medical history · {patient.full_name}", "submit_label": "Save medical history"})
+        return form_saved_response(request, f"{patient.get_absolute_url()}?tab=overview")
+    return render_dashboard_form(request, "shared/form.html", {"form": form, "page_title": f"Medical history · {patient.full_name}", "submit_label": "Save medical history", "section_description": "Clinical staff only. Record the patient's relevant medical background."})

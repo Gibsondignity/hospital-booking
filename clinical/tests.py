@@ -41,6 +41,67 @@ def add_primary_diagnosis(exam, user, name="Comprehensive eye examination"):
 
 
 class ConsultationWorkflowTests(ClinicTestCase):
+    def test_consultation_sections_are_readable_and_edit_as_modal_fragments(self):
+        patient = self.make_patient()
+        visit = Visit.objects.create(patient=patient, created_by=self.receptionist)
+        exam = start_consultation(visit, self.clinician)
+        exam.chief_complaint = "Blurred vision"
+        exam.save()
+        self.client.force_login(self.clinician)
+
+        page = self.client.get(reverse("clinical:consultation", args=[visit.pk]))
+        self.assertContains(page, "Blurred vision")
+        self.assertContains(page, "Edit complaint")
+        self.assertNotContains(page, 'name="chief_complaint"')
+
+        modal = self.client.get(
+            reverse("clinical:consultation", args=[visit.pk]) + "?edit=history",
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertContains(modal, 'class="modal-panel"')
+        self.assertContains(modal, 'name="chief_complaint"')
+        self.assertContains(modal, "Edit complaint")
+
+    def test_clinical_modal_validation_and_save_responses(self):
+        patient = self.make_patient()
+        visit = Visit.objects.create(patient=patient, created_by=self.receptionist)
+        start_consultation(visit, self.clinician)
+        self.client.force_login(self.clinician)
+        url = reverse("clinical:consultation", args=[visit.pk]) + "?edit=history"
+        invalid = self.client.post(
+            url,
+            {"section": "history", "chief_complaint": "Blurred vision", "affected_eye": "invalid"},
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertEqual(invalid.status_code, 200)
+        self.assertContains(invalid, 'class="modal-panel"')
+        self.assertContains(invalid, "Please correct the following")
+
+        saved = self.client.post(
+            url,
+            {
+                "section": "history", "chief_complaint": "Blurred vision", "complaint_duration": "2 days",
+                "affected_eye": "both", "presenting_history": "Gradual onset", "previous_spectacle_use": "Yes",
+                "contact_lens_use": "No", "previous_eye_condition": "", "previous_eye_surgery": "",
+                "previous_eye_trauma": "", "current_eye_medication": "", "general_medication": "",
+                "systemic_illness": "", "family_ocular_history": "", "additional_history": "",
+            },
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertEqual(saved.status_code, 204)
+        self.assertEqual(saved.headers["HX-Trigger"], "clinic-modal-saved")
+
+    def test_staff_without_clinical_access_cannot_fetch_section_modal(self):
+        patient = self.make_patient()
+        visit = Visit.objects.create(patient=patient, created_by=self.receptionist)
+        start_consultation(visit, self.clinician)
+        self.client.force_login(self.receptionist)
+        response = self.client.get(
+            reverse("clinical:consultation", args=[visit.pk]) + "?edit=history",
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertEqual(response.status_code, 403)
+
     def test_optometrist_can_start_consultation(self):
         patient = self.make_patient()
         visit = Visit.objects.create(patient=patient, created_by=self.receptionist)
@@ -613,7 +674,10 @@ class WorkspacePersistenceTests(ClinicTestCase):
         self.client.force_login(self.clinician)
 
     def test_native_date_inputs_render_iso_values(self):
-        response = self.client.get(reverse("clinical:consultation", args=[self.visit.pk]))
+        response = self.client.get(
+            reverse("clinical:consultation", args=[self.visit.pk]) + "?edit=prescription",
+            HTTP_HX_REQUEST="true",
+        )
         today = timezone.localdate()
         self.assertContains(response, f'value="{today.isoformat()}"')
         expected_expiry = today + timedelta(days=self.configuration.default_prescription_validity_days)

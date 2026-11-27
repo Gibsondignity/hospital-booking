@@ -1,0 +1,13 @@
+<div class="clinical-section-summary">
+  {% if summary_fields %}
+  <dl class="clinical-summary-list">
+    {% for item in summary_fields %}<div><dt>{{ item.label }}</dt><dd>{{ item.value|linebreaksbr }}</dd></div>{% endfor %}
+  </dl>
+  {% else %}<p class="muted">No information recorded.</p>{% endif %}
+  {% if section_slug in editable_sections %}
+  <a class="btn btn-secondary btn-sm" data-modal-trigger aria-haspopup="dialog"
+     href="{% url 'clinical:consultation' visit.pk %}?edit={{ section_slug }}"
+     hx-get="{% url 'clinical:consultation' visit.pk %}?edit={{ section_slug }}"
+     hx-target="#clinic-modal-content" hx-swap="innerHTML">Edit {{ section_title|lower }}</a>
+  {% endif %}
+</div>

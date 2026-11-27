@@ -1,4 +1,4 @@
-{% extends "dashboard/base.html" %}
+{% extends base_template|default:"dashboard/base.html" %}
 
 {% block page_title %}{{ page_title }}{% endblock %}
 {% block page_subtitle %}<p class="topbar-subtitle">Create and maintain a complete, reliable patient record.</p>{% endblock %}
@@ -15,8 +15,9 @@
   {% endif %}
 
   <section class="panel form-card">
-    <form method="post" enctype="multipart/form-data" novalidate>
+    <form method="post" action="{{ request.get_full_path }}" enctype="multipart/form-data" novalidate{% if modal_request %} data-modal-form hx-post="{{ request.get_full_path }}" hx-target="#clinic-modal-content" hx-swap="innerHTML" hx-encoding="multipart/form-data"{% endif %}>
       {% csrf_token %}
+      {{ form.registration_key }}
       {{ form.non_field_errors }}
 
       <div class="form-section">
@@ -57,6 +58,7 @@
           {% include "shared/field.html" with field=form.phone %}
           {% include "shared/field.html" with field=form.alternative_phone %}
           {% include "shared/field.html" with field=form.email %}
+          {% include "shared/field.html" with field=form.sms_opt_in %}
         </div>
       </div>
 
@@ -86,7 +88,7 @@
 
       {% if duplicate_candidates %}<input type="hidden" name="confirm_duplicate" value="true">{% endif %}
       <div class="form-actions">
-        <a class="btn btn-secondary" href="{% url 'patients:list' %}">Cancel</a>
+        {% if modal_request %}<button class="btn btn-secondary" type="button" data-modal-close>Cancel</button>{% else %}<a class="btn btn-secondary" href="{% url 'patients:list' %}">Cancel</a>{% endif %}
         <button class="btn btn-primary" type="submit">{% if form.instance.pk %}Update patient{% else %}Register patient{% endif %}</button>
       </div>
     </form>

@@ -1,0 +1,15 @@
+{% extends "public_site/base.html" %}
+{% block title %}Request an appointment{% endblock %}
+{% block content %}
+<section class="page-hero compact"><div class="page-width"><p class="eyebrow eyebrow-dark">Reception will confirm availability</p><h1>Request an appointment</h1><p>Share a few contact details and your preferred service and date. This sends a request to reception; it does not confirm an appointment.</p></div></section>
+<section class="booking-layout page-width"><div class="booking-form-card"><form method="post" novalidate>{% csrf_token %}{% if form.non_field_errors %}<div class="form-errors" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+  <div class="form-grid"><div class="field full"><label for="{{ form.contact_name.id_for_label }}">Your name</label>{{ form.contact_name }}{{ form.contact_name.errors }}</div>
+  <div class="field"><label for="{{ form.phone.id_for_label }}">Phone number</label>{{ form.phone }}{{ form.phone.errors }}<small>Reception will use this number to follow up.</small></div>
+  <div class="field"><label for="{{ form.email.id_for_label }}">Email <span>(optional)</span></label>{{ form.email }}{{ form.email.errors }}</div>
+  <div class="field full"><label for="{{ form.preferred_service.id_for_label }}">What would you like an appointment for?</label>{{ form.preferred_service }}{{ form.preferred_service.errors }}</div>
+  <div class="field"><label for="{{ form.preferred_date.id_for_label }}">Preferred date</label>{{ form.preferred_date }}{{ form.preferred_date.errors }}</div>
+  <div class="field"><label for="{{ form.preferred_time.id_for_label }}">Preferred time <span>(optional)</span></label>{{ form.preferred_time }}{{ form.preferred_time.errors }}</div></div>
+  <p class="privacy-note">Please do not include symptoms or other medical details here. Reception will contact you to confirm a suitable time.</p>
+  <button class="button button-dark submit-button" type="submit">Send appointment request <span aria-hidden="true">→</span></button>
+</form></div><aside class="booking-aside"><div><span class="aside-mark" aria-hidden="true">◎</span><h2>Need to speak with someone?</h2><p>Contact reception directly for service information or to ask about an urgent appointment.</p>{% if clinic_configuration.phone %}<a class="aside-phone" href="tel:{{ clinic_configuration.phone }}">{{ clinic_configuration.phone }}</a>{% endif %}</div><p class="aside-small">If you need urgent medical attention, contact local emergency services.</p></aside></section>
+{% endblock %}

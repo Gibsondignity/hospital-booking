@@ -1,0 +1,30 @@
+{% extends "dashboard/base.html" %}
+{% block title %}SMS communication history{% endblock %}
+{% block page_title %}SMS communication history{% endblock %}
+{% block page_subtitle %}<p class="topbar-subtitle">Patient registration messages and provider outcomes.</p>{% endblock %}
+{% block content %}
+<section class="panel">
+  <div class="table-wrap"><table class="data-table">
+    <thead><tr><th>Recipient</th><th>Event</th><th>Time</th><th>Status</th><th>Attempts</th><th>Provider reference</th><th>Details</th></tr></thead>
+    <tbody>
+      {% for row in page_obj %}
+        <tr>
+          <td>{{ row.masked_recipient }}</td>
+          <td>{{ row.get_event_display }}</td>
+          <td>{{ row.created_at|date:"j M Y, H:i" }}</td>
+          <td>{{ row.get_status_display }}</td>
+          <td>{{ row.attempts }}</td>
+          <td>{{ row.provider_reference|default:"—" }}</td>
+          <td>
+            {% if row.status == "suppressed" %}{{ row.suppressed_reason }}{% elif row.last_error %}{{ row.last_error }}{% else %}—{% endif %}
+            {% if row.status == "uncertain" and can_reconcile %}
+              <form method="post" action="{% url 'clinic:sms_reconcile' row.pk %}" class="inline-action" onsubmit="return confirm('Check Arkesel message history first. Retry only if no message was accepted. Continue?')">{% csrf_token %}<button class="btn btn-secondary" type="submit">I checked Arkesel; safe to retry</button></form>
+            {% endif %}
+          </td>
+        </tr>
+      {% empty %}<tr><td colspan="7">No SMS communication has been recorded.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+  {% if page_obj.has_other_pages %}<nav class="pagination" aria-label="SMS history pages">{% if page_obj.has_previous %}<a href="?page={{ page_obj.previous_page_number }}">Previous</a>{% endif %}<span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>{% if page_obj.has_next %}<a href="?page={{ page_obj.next_page_number }}">Next</a>{% endif %}</nav>{% endif %}
+</section>
+{% endblock %}

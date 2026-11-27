@@ -1,0 +1,12 @@
+{% if query|length < 2 %}
+  {% if query %}<p class="search-hint" role="status">Enter at least two characters to search.</p>{% endif %}
+{% elif not page_obj.object_list %}
+  <p class="search-hint" role="status">No matching patients found.</p>
+{% else %}
+  {% for patient in page_obj %}
+    <button class="patient-option" id="patient-option-{{ patient.pk }}" type="button" role="option" aria-selected="false" data-patient-id="{{ patient.pk }}" data-patient-label="{{ patient.full_name }} · {{ patient.patient_number }}">
+      <span><strong>{{ patient.full_name }}</strong><small>{{ patient.patient_number }} · {{ patient.phone }}</small></span>
+    </button>
+  {% endfor %}
+  {% if page_obj.has_next %}<a class="patient-search-more" href="{% url 'patients:lookup' %}?patient_search={{ query|urlencode }}&amp;page={{ page_obj.next_page_number }}" hx-get="{% url 'patients:lookup' %}?patient_search={{ query|urlencode }}&amp;page={{ page_obj.next_page_number }}" hx-target="#patient-search-results" hx-swap="innerHTML">More matches</a>{% endif %}
+{% endif %}

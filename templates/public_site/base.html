@@ -1,0 +1,36 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Contact {{ clinic_configuration.name|default:'your eye clinic' }} or request an appointment.">
+  <title>{% block title %}Eye care and appointments{% endblock %} · {{ clinic_configuration.name|default:"Eye clinic" }}</title>
+  <link rel="icon" href="data:,"><link rel="stylesheet" href="{% static 'public_site/site.css' %}">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="header-inner">
+    <a class="brand" href="{% url 'public_site:home' %}" aria-label="{{ clinic_configuration.name|default:'Eye clinic' }} home">
+      {% if clinic_configuration.logo %}<img class="brand-logo" src="{{ clinic_configuration.logo.url }}" alt="" width="44" height="44" fetchpriority="high">{% else %}<span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M4 24s7.3-12 20-12 20 12 20 12-7.3 12-20 12S4 24 4 24Z"/><circle cx="24" cy="24" r="6"/></svg></span>{% endif %}
+      <span>{{ clinic_configuration.name|default:"Eye clinic" }}</span>
+    </a>
+    <nav class="main-nav" aria-label="Main navigation">
+      <a href="{% url 'public_site:home' %}" {% if request.resolver_match.url_name == 'home' %}aria-current="page"{% endif %}>Home</a>
+      <a href="{% url 'public_site:services' %}" {% if active_section == 'services' %}aria-current="page"{% endif %}>Services</a>
+      <a href="{% url 'public_site:about' %}" {% if active_section == 'about' %}aria-current="page"{% endif %}>About the clinic</a>
+      <a href="{% url 'public_site:contact' %}" {% if active_section == 'contact' %}aria-current="page"{% endif %}>Contact & location</a>
+      <a class="nav-cta" href="{% url 'public_site:request_appointment' %}">Request an appointment</a>
+    </nav>
+  </div>
+</header>
+<main id="main">{% block content %}{% endblock %}</main>
+<footer class="site-footer">
+  <div class="footer-inner">
+    <div><a class="footer-brand" href="{% url 'public_site:home' %}">{{ clinic_configuration.name|default:"Eye clinic" }}</a><p>For appointment availability and service information, contact reception.</p></div>
+    <div class="footer-contact"><strong>Contact reception</strong>{% if clinic_configuration.phone %}<a href="tel:{{ clinic_configuration.phone }}">{{ clinic_configuration.phone }}</a>{% endif %}{% if clinic_configuration.email %}<a href="mailto:{{ clinic_configuration.email }}">{{ clinic_configuration.email }}</a>{% endif %}{% if clinic_configuration.address %}<span>{{ clinic_configuration.address }}{% if clinic_configuration.city %}, {{ clinic_configuration.city }}{% endif %}{% if clinic_configuration.region %}, {{ clinic_configuration.region }}{% endif %}</span>{% endif %}</div>
+    <div class="footer-links"><a href="{% url 'public_site:services' %}">Services</a><a href="{% url 'public_site:about' %}">About the clinic</a><a href="{% url 'public_site:contact' %}">Contact & location</a></div>
+  </div>
+  <div class="footer-bottom">© {% now "Y" %} {{ clinic_configuration.name|default:"Eye clinic" }}</div>
+</footer>
+</body>
+</html>

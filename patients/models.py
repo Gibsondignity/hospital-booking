@@ -17,7 +17,8 @@ class PatientQuerySet(models.QuerySet):
         if not query:
             return self
         terms = query.split()
-        filters = Q(patient_number__icontains=query) | Q(first_name__icontains=query) | Q(middle_name__icontains=query) | Q(last_name__icontains=query) | Q(phone__icontains=query) | Q(national_id__iexact=query)
+        normalized_phone = normalise_ghana_phone(query)
+        filters = Q(patient_number__icontains=query) | Q(first_name__icontains=query) | Q(middle_name__icontains=query) | Q(last_name__icontains=query) | Q(phone__icontains=query) | Q(phone__icontains=normalized_phone) | Q(national_id__iexact=query)
         if len(terms) > 1:
             filters |= Q(first_name__icontains=terms[0], last_name__icontains=terms[-1])
         return self.filter(filters)
@@ -30,12 +31,14 @@ class Patient(models.Model):
         OTHER = "other", "Other"
 
     patient_number = models.CharField(max_length=24, unique=True, editable=False)
+    registration_key = models.UUIDField(unique=True, null=True, blank=True, editable=False)
     first_name = models.CharField(max_length=80, db_index=True)
     middle_name = models.CharField(max_length=80, blank=True)
     last_name = models.CharField(max_length=80, db_index=True)
     date_of_birth = models.DateField()
     gender = models.CharField(max_length=12, choices=Gender.choices)
     phone = models.CharField(max_length=20, db_index=True)
+    sms_opt_in = models.BooleanField(default=False)
     alternative_phone = models.CharField(max_length=20, blank=True)
     email = models.EmailField(blank=True)
     national_id = models.CharField(max_length=32, blank=True, db_index=True)

@@ -7,6 +7,7 @@ from django.views.decorators.http import require_POST
 
 from clinic.auth import clinic_permission_required
 from clinic.services import log_event
+from dashboard.modal import form_saved_response, render_dashboard_form
 
 from .forms import WalkInVisitForm
 from .models import Visit
@@ -35,8 +36,8 @@ def walk_in(request):
         visit.save()
         log_event(actor=request.user, action="visit.walk_in_created", resource=visit)
         messages.success(request, f"Walk-in visit {visit.visit_number} created.")
-        return redirect("visits:queue")
-    return render(request, "visits/walk_in_form.html", {"form": form, "page_title": "Register walk-in visit", "submit_label": "Check patient in"})
+        return form_saved_response(request, "visits:queue")
+    return render_dashboard_form(request, "visits/walk_in_form.html", {"form": form, "page_title": "Register walk-in visit", "submit_label": "Check patient in"})
 
 
 @clinic_permission_required("visits.change_visit")

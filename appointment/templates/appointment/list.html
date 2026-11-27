@@ -8,16 +8,11 @@
     <div class="toolbar">
       <div class="toolbar-copy"><h2 class="panel-title">Appointment schedule</h2><p>Filter the schedule by date and current status.</p></div>
       <div class="toolbar-actions">
-        <form method="get" class="filter-form">
-          <label class="sr-only" for="appointment-date">Appointment date</label>
-          <input id="appointment-date" type="date" name="date" value="{{ selected_date }}">
-          <label class="sr-only" for="appointment-status">Appointment status</label>
-          <select id="appointment-status" name="status"><option value="">All statuses</option>{% for value,label in status_choices %}<option value="{{ value }}" {% if selected_status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
-          <button class="btn btn-secondary" type="submit">Apply filters</button>
-        </form>
-        {% if perms.appointment.add_appointment %}<a class="btn btn-primary" href="{% url 'appointment:create' %}">New appointment</a>{% endif %}
+        <button class="btn btn-secondary" type="button" data-modal-template="#appointment-filter-modal" aria-haspopup="dialog">Filter appointments</button>
+        {% if perms.appointment.add_appointment %}<a class="btn btn-primary" data-modal-trigger hx-get="{% url 'appointment:create' %}" hx-target="#clinic-modal-content" hx-swap="innerHTML" href="{% url 'appointment:create' %}">New appointment</a>{% endif %}
       </div>
     </div>
+    <template id="appointment-filter-modal"><section class="modal-panel" role="document" aria-labelledby="clinic-modal-title"><header class="modal-heading"><h2 id="clinic-modal-title">Filter appointments</h2><button class="icon-button modal-close" type="button" data-modal-close aria-label="Close dialog">×</button></header><div class="modal-body"><form method="get" class="filter-form" data-modal-form><label for="appointment-date">Appointment date</label><input id="appointment-date" type="date" name="date" value="{{ selected_date }}"><label for="appointment-status">Appointment status</label><select id="appointment-status" name="status"><option value="">All statuses</option>{% for value,label in status_choices %}<option value="{{ value }}" {% if selected_status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select><input type="hidden" name="page" value="{{ page_obj.number }}"><div class="form-actions"><button class="btn btn-secondary" type="button" data-modal-close>Cancel</button><button class="btn btn-primary" type="submit">Apply filters</button></div></form></div></section></template>
 
     <div class="table-wrap"><table class="data-table"><thead><tr><th>Reference</th><th>Patient</th><th>Date &amp; time</th><th>Practitioner</th><th>Type</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>
       {% for appointment in page_obj %}
@@ -28,7 +23,7 @@
           <td>{{ appointment.practitioner|default:"Unassigned" }}</td>
           <td>{{ appointment.get_appointment_type_display }}</td>
           <td><span class="badge {{ appointment.status }}">{{ appointment.get_status_display }}</span></td>
-          <td>{% if perms.appointment.change_appointment and perms.visits.add_visit %}{% if appointment.status == 'scheduled' or appointment.status == 'confirmed' %}<form method="post" action="{% url 'appointment:check_in' appointment.pk %}">{% csrf_token %}<button class="btn btn-primary btn-sm" type="submit">Check in</button></form>{% endif %}{% endif %}</td>
+          <td>{% if perms.appointment.change_appointment and perms.visits.add_visit %}{% if appointment.status == 'scheduled' or appointment.status == 'confirmed' %}<form method="post" action="{% url 'appointment:check_in' appointment.pk %}" data-confirm-submit data-confirm-title="Check in patient" data-confirm-message="Create a visit and add this patient to the waiting queue?">{% csrf_token %}<button class="btn btn-primary btn-sm" type="submit">Check in</button></form>{% endif %}{% endif %}</td>
         </tr>
       {% empty %}<tr><td colspan="7" class="table-empty-cell"><div class="empty-state"><strong>No appointments found</strong><p>There are no appointments matching the selected filters.</p>{% if perms.appointment.add_appointment %}<a class="btn btn-primary" href="{% url 'appointment:create' %}">Schedule appointment</a>{% endif %}</div></td></tr>{% endfor %}
     </tbody></table></div>

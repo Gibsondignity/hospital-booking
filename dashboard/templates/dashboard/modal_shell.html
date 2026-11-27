@@ -1,0 +1,12 @@
+<section class="modal-panel" role="document" aria-labelledby="clinic-modal-title">
+  <header class="modal-heading">
+    <h2 id="clinic-modal-title">{{ page_title|default:"Clinic form" }}</h2>
+    <button class="icon-button modal-close" type="button" data-modal-close aria-label="Close dialog">×</button>
+  </header>
+  <div class="modal-body">
+    {% if messages %}{% for message in messages %}<div class="alert {{ message.tags }}" role="alert">{{ message }}</div>{% endfor %}{% endif %}
+    {% block content %}{% endblock %}
+  </div>
+</section>
+{% block extra_head %}{% endblock %}
+{% block scripts %}{% endblock %}

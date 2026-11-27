@@ -2,26 +2,218 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{% block title %}Eye Clinic{% endblock %} | {{ clinic_configuration.name|default:"Eye Clinic" }}</title>
 <link rel="icon" href="data:,">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="{% static 'dashboard/dashboard.css' %}">{% block extra_head %}{% endblock %}</head>
 <body><div class="mobile-overlay" data-sidebar-close></div><div class="app-shell">
 <aside class="sidebar" id="sidebar">
   <div class="brand"><div class="brand-mark">{% if clinic_configuration.logo %}<img src="{{ clinic_configuration.logo.url }}" alt="">{% else %}<svg viewBox="0 0 24 24"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="3"/></svg>{% endif %}</div><div><strong>{{ clinic_configuration.name|default:"Eye Clinic" }}</strong><span>Care management</span></div><button class="icon-button sidebar-close" data-sidebar-close>×</button></div>
   <nav class="primary-nav" aria-label="Clinic navigation"><span class="nav-label">Workspace</span>
     <a href="{% url 'dashboard:home' %}" class="{% if request.resolver_match.namespace == 'dashboard' %}active{% endif %}"><svg viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>Dashboard</a>
+    {% if perms.patients.view_patient or perms.appointment.view_appointment or perms.visits.view_visit %}<span class="nav-label">Reception</span>{% endif %}
     {% if perms.patients.view_patient %}<a href="{% url 'patients:list' %}" class="{% if request.resolver_match.namespace == 'patients' %}active{% endif %}"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg>Patients</a>{% endif %}
-    {% if perms.appointment.view_appointment %}<a href="{% url 'appointment:list' %}" class="{% if request.resolver_match.namespace == 'appointment' %}active{% endif %}"><svg viewBox="0 0 24 24"><path d="M3 5h18v16H3zM16 3v4M8 3v4M3 10h18"/></svg>Appointments</a>{% endif %}
+    {% if perms.appointment.view_appointment %}<a href="{% url 'appointment:list' %}" class="{% if request.resolver_match.namespace == 'appointment' and request.resolver_match.url_name != 'request_list' and request.resolver_match.url_name != 'request_detail' and request.resolver_match.url_name != 'request_register_patient' %}active{% endif %}"><svg viewBox="0 0 24 24"><path d="M3 5h18v16H3zM16 3v4M8 3v4M3 10h18"/></svg>Appointments</a>{% endif %}
+    {% if perms.appointment.manage_appointment_requests %}<a href="{% url 'appointment:request_list' %}" class="{% if request.resolver_match.url_name == 'request_list' or request.resolver_match.url_name == 'request_detail' or request.resolver_match.url_name == 'request_register_patient' %}active{% endif %}"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 9h8M8 13h5M4 7l8 5 8-5"/></svg>Public requests</a>{% endif %}
+    {% if perms.clinic.view_clinic_sms_history %}<a href="{% url 'clinic:sms_history' %}" class="{% if request.resolver_match.namespace == 'clinic' %}active{% endif %}"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 9h8M8 13h5M4 7l8 5 8-5"/></svg>SMS history</a>{% endif %}
     {% if perms.visits.view_visit %}<a href="{% url 'visits:list' %}" class="{% if request.resolver_match.namespace == 'visits' and request.resolver_match.url_name != 'queue' %}active{% endif %}"><svg viewBox="0 0 24 24"><path d="M9 12h6M12 9v6M4 5h16v16H4zM8 3h8v4H8z"/></svg>Visits</a><a href="{% url 'visits:queue' %}" class="{% if request.resolver_match.url_name == 'queue' %}active{% endif %}"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Waiting queue</a>{% endif %}
-    {% if perms.clinical.view_clinicalexamination or perms.clinical.view_finalized_prescription %}<span class="nav-label">Clinical</span>{% endif %}
+    {% if perms.clinical.view_clinicalexamination or perms.clinical.view_finalized_prescription %}<span class="nav-label">Clinical care</span>{% endif %}
     {% if perms.clinical.view_clinicalexamination %}<a href="{% url 'clinical:consultation_list' %}" class="{% if request.resolver_match.namespace == 'clinical' and request.resolver_match.url_name == 'consultation_list' or request.resolver_match.url_name == 'worklist' or request.resolver_match.url_name == 'consultation' %}active{% endif %}"><svg viewBox="0 0 24 24"><path d="M19 14c1.5-1.5 2-4 2-6V5l-4-2-4 2v3c0 4 2 7 4 8M5 3v7a4 4 0 0 0 8 0V3M9 14v3a4 4 0 0 0 4 4h1"/></svg>Consultations</a><a href="{% url 'clinical:examination_list' %}" class="{% if request.resolver_match.url_name == 'examination_list' or request.resolver_match.url_name == 'examination_detail' %}active{% endif %}"><svg viewBox="0 0 24 24"><path d="M6 3h12v18H6zM9 7h6M9 11h6M9 15h4"/></svg>Clinical records</a>{% endif %}
     {% if perms.clinical.view_eyeglassprescription or perms.clinical.view_finalized_prescription %}<a href="{% url 'clinical:prescription_list' %}" class="{% if request.resolver_match.url_name == 'prescription_list' or request.resolver_match.url_name == 'prescription_detail' or request.resolver_match.url_name == 'prescription_print' %}active{% endif %}"><svg viewBox="0 0 24 24"><path d="M6 3h12v18H6zM9 7h6M9 11h6M9 15h4"/></svg>Prescriptions</a>{% endif %}
     {% if perms.clinical.view_followuprecommendation %}<a href="{% url 'clinical:follow_up_list' %}" class="{% if request.resolver_match.url_name == 'follow_up_list' %}active{% endif %}"><svg viewBox="0 0 24 24"><path d="M4 5h16v15H4zM8 3v4M16 3v4M8 11h8M8 15h5"/></svg>Follow-ups</a>{% endif %}
     {% if perms.optical.view_opticalorder %}<span class="nav-label">Optical</span><a href="{% url 'optical:dashboard' %}" class="{% if request.resolver_match.namespace == 'optical' %}active{% endif %}"><svg viewBox="0 0 24 24"><path d="M2 12h3M19 12h3M5 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0ZM13 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0Z"/></svg>Optical orders</a>{% endif %}
-    {% if perms.accounts.view_customuser %}<span class="nav-label">Management</span><a href="{% url 'accounts:staff_list' %}"><svg viewBox="0 0 24 24"><circle cx="9" cy="7" r="4"/><path d="M2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M16 4a4 4 0 0 1 0 7M18 14a5 5 0 0 1 4 5v2"/></svg>Staff</a>{% endif %}
+    {% if perms.accounts.view_customuser %}<span class="nav-label">Administration</span><a href="{% url 'accounts:staff_list' %}"><svg viewBox="0 0 24 24"><circle cx="9" cy="7" r="4"/><path d="M2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M16 4a4 4 0 0 1 0 7M18 14a5 5 0 0 1 4 5v2"/></svg>Staff</a>{% endif %}
     {% if user.is_staff %}<a href="{% url 'admin:index' %}"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg>Settings</a>{% endif %}
   </nav>
   <div class="account-card"><div class="avatar">{{ user.first_name|first|default:user.username|first|upper }}{{ user.last_name|first|upper }}</div><div class="account-copy"><strong>{{ user.get_full_name|default:user.username }}</strong><span>{{ user.get_role_display }}</span></div><form method="post" action="{% url 'accounts:logout' %}">{% csrf_token %}<button class="signout" title="Sign out"><svg viewBox="0 0 24 24"><path d="M10 17l5-5-5-5M15 12H3M15 3h5v18h-5"/></svg></button></form></div>
 </aside>
-<main class="main-content"><header class="topbar"><button class="icon-button menu-button" data-sidebar-open aria-label="Open menu"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><div class="topbar-title"><h1>{% block page_title %}Dashboard{% endblock %}</h1>{% block page_subtitle %}{% endblock %}</div><div class="topbar-actions">{% if perms.patients.view_patient %}<form action="{% url 'patients:list' %}" class="global-search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input name="q" placeholder="Search patients..." aria-label="Search patients"></form>{% endif %}<a href="{% url 'accounts:profile' %}" class="avatar small">{{ user.first_name|first|default:user.username|first|upper }}{{ user.last_name|first|upper }}</a></div></header>
-{% if messages %}{% for message in messages %}<div class="alert {{ message.tags }}">{{ message }}</div>{% endfor %}{% endif %}{% block content %}{% endblock %}</main></div>
-<script>const b=document.body;document.querySelectorAll('[data-sidebar-open]').forEach(x=>x.onclick=()=>b.classList.add('nav-open'));document.querySelectorAll('[data-sidebar-close]').forEach(x=>x.onclick=()=>b.classList.remove('nav-open'));</script>{% block scripts %}{% endblock %}</body></html>
+<main class="main-content"><header class="topbar"><button class="icon-button menu-button" data-sidebar-open aria-label="Open menu"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><div class="topbar-title"><h1>{% block page_title %}Dashboard{% endblock %}</h1>{% block page_subtitle %}{% endblock %}</div><div class="topbar-actions">{% if perms.patients.view_patient %}<button class="global-search" type="button" data-modal-template="#global-patient-search-modal" aria-label="Search patients" aria-haspopup="dialog"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><span>Search patients...</span></button><template id="global-patient-search-modal"><section class="modal-panel" role="document" aria-labelledby="clinic-modal-title"><header class="modal-heading"><h2 id="clinic-modal-title">Search patients</h2><button class="icon-button modal-close" type="button" data-modal-close aria-label="Close dialog">×</button></header><div class="modal-body"><form method="get" action="{% url 'patients:list' %}" data-modal-form><label for="global-patient-query">Name, patient number, phone, or Ghana Card</label><input id="global-patient-query" type="search" name="q" placeholder="Search patients" autocomplete="off"><div class="form-actions"><button class="btn btn-secondary" type="button" data-modal-close>Cancel</button><button class="btn btn-primary" type="submit">Search</button></div></form></div></section></template>{% endif %}<a href="{% url 'accounts:profile' %}" class="avatar small">{{ user.first_name|first|default:user.username|first|upper }}{{ user.last_name|first|upper }}</a></div></header>
+{% if messages %}{% for message in messages %}<div class="alert {{ message.tags }}" role="status">{{ message }}</div>{% endfor %}{% endif %}{% block content %}{% endblock %}</main></div>
+<dialog class="clinic-modal" id="clinic-modal" aria-modal="true" aria-labelledby="clinic-modal-title"><div id="clinic-modal-content"></div></dialog>
+<script src="{% static 'dashboard/vendor/htmx.min.js' %}" defer></script>
+<script>
+(() => {
+  const body = document.body;
+  const dialog = document.getElementById('clinic-modal');
+  const content = document.getElementById('clinic-modal-content');
+  let opener = null;
+  let confirmationForm = null;
+  let allowDirtyClose = false;
+
+  document.querySelectorAll('[data-sidebar-open]').forEach(button => button.addEventListener('click', () => body.classList.add('nav-open')));
+  document.querySelectorAll('[data-sidebar-close]').forEach(button => button.addEventListener('click', () => body.classList.remove('nav-open')));
+
+  function dirtyForm() { return content.querySelector('form[data-modal-form][data-dirty="true"]'); }
+  function initPatientSearch(root) {
+    root.querySelectorAll('.patient-search-component').forEach(component => {
+      const input = component.querySelector('[data-patient-search]');
+      const hidden = component.querySelector('input[type="hidden"][name="patient"]');
+      if (input && hidden?.value) input.dataset.selectedLabel = input.value;
+    });
+  }
+  function closeDialog(force = false) {
+    if (!force && dirtyForm() && !window.confirm('Discard the unsaved changes?')) return;
+    allowDirtyClose = true;
+    if (dialog.open) dialog.close();
+  }
+  function focusModalControl() {
+    const preferred = content.querySelector('[autofocus], input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="true"]')
+      || content.querySelector('input:not([type=hidden]):not([disabled]),select:not([disabled]),textarea:not([disabled])')
+      || content.querySelector('button');
+    preferred?.focus();
+  }
+
+  dialog.addEventListener('click', event => { if (event.target === dialog) closeDialog(); });
+  dialog.addEventListener('cancel', event => {
+    if (dirtyForm() && !window.confirm('Discard the unsaved changes?')) event.preventDefault();
+  });
+  dialog.addEventListener('close', () => {
+    if (!allowDirtyClose && dirtyForm()) return;
+    content.replaceChildren();
+    if (opener && opener.isConnected) opener.focus();
+    opener = null;
+    allowDirtyClose = false;
+  });
+  document.addEventListener('click', event => {
+    const close = event.target.closest('[data-modal-close]');
+    if (close) { event.preventDefault(); closeDialog(); }
+  });
+  document.addEventListener('input', event => {
+    const form = event.target.closest('form[data-modal-form]');
+    if (form) form.dataset.dirty = 'true';
+    if (event.target.matches('[data-patient-search]')) {
+      const component = event.target.closest('.patient-search-component');
+      const hidden = component.querySelector('input[type="hidden"][name="patient"]');
+      if (hidden.value && event.target.value !== event.target.dataset.selectedLabel) {
+        hidden.value = '';
+        delete event.target.dataset.selectedLabel;
+        component.querySelector('[data-patient-selection-status]')?.replaceChildren(document.createTextNode('Choose a matching patient from the search results.'));
+      }
+    }
+  });
+  document.addEventListener('change', event => {
+    const form = event.target.closest('form[data-modal-form]');
+    if (form) form.dataset.dirty = 'true';
+  });
+  document.body.addEventListener('htmx:afterRequest', event => {
+    const form = event.detail.elt.matches('form') ? event.detail.elt : event.detail.elt.closest('form');
+    if (form) form.querySelectorAll('button[disabled][data-original-text]').forEach(button => {
+      button.disabled = false;
+      button.textContent = button.dataset.originalText;
+      delete button.dataset.originalText;
+    });
+    const trigger = event.detail.elt.closest('[data-modal-trigger]');
+    if (!trigger || !event.detail.successful) return;
+    opener = trigger;
+    if (!dialog.open) dialog.showModal();
+    requestAnimationFrame(focusModalControl);
+  });
+  document.body.addEventListener('htmx:afterSwap', event => {
+    initPatientSearch(event.detail.target);
+    if (event.detail.target?.id === 'patient-search-results') {
+      const component = event.detail.target.closest('.patient-search-component');
+      const input = component?.querySelector('[data-patient-search]');
+      const hasOptions = Boolean(event.detail.target.querySelector('[role="option"]'));
+      input?.setAttribute('aria-expanded', String(hasOptions));
+    }
+    if (event.detail.target !== content) return;
+    const form = content.querySelector('form[data-modal-form]');
+    if (form && content.querySelector('.errorlist, .alert.error')) form.dataset.dirty = 'true';
+    const invalid = content.querySelector('[aria-invalid="true"], .errorlist');
+    const field = invalid?.matches('input,select,textarea,button') ? invalid : invalid?.closest('.field')?.querySelector('input:not([type=hidden]),select,textarea');
+    if (field) field.focus(); else focusModalControl();
+  });
+  document.body.addEventListener('clinic-modal-saved', () => {
+    allowDirtyClose = true;
+    if (dialog.open) dialog.close();
+    sessionStorage.setItem('clinic-modal-scroll', JSON.stringify({
+      y: window.scrollY,
+      tables: [...document.querySelectorAll('.table-wrap')].map((element, index) => [index, element.scrollLeft]),
+    }));
+    window.location.reload();
+  });
+  window.addEventListener('pageshow', () => {
+    const saved = sessionStorage.getItem('clinic-modal-scroll');
+    if (saved !== null) {
+      sessionStorage.removeItem('clinic-modal-scroll');
+      const position = JSON.parse(saved);
+      window.scrollTo(0, position.y);
+      position.tables.forEach(([index, left]) => { const table = document.querySelectorAll('.table-wrap')[index]; if (table) table.scrollLeft = left; });
+    }
+  });
+
+  document.addEventListener('submit', event => {
+    const form = event.target;
+    if (form.matches('[data-confirm-submit]') && form.dataset.confirmed !== 'true') {
+      event.preventDefault();
+      confirmationForm = form;
+      opener = document.activeElement;
+      content.innerHTML = '<section class="modal-panel confirm-panel" role="document" aria-labelledby="clinic-modal-title"><header class="modal-heading"><h2 id="clinic-modal-title"></h2><button class="icon-button modal-close" type="button" data-modal-close aria-label="Close dialog">×</button></header><div class="modal-body"><p data-confirm-copy></p><div class="form-actions"><button class="btn btn-secondary" type="button" data-modal-close>Cancel</button><button class="btn btn-primary" type="button" data-confirm-action>Continue</button></div></div></section>';
+      content.querySelector('#clinic-modal-title').textContent = form.dataset.confirmTitle || 'Confirm action';
+      content.querySelector('[data-confirm-copy]').textContent = form.dataset.confirmMessage || 'Continue with this action?';
+      dialog.showModal();
+      content.querySelector('[data-confirm-action]').focus();
+    } else {
+      const button = event.submitter;
+      if (button) { button.disabled = true; button.dataset.originalText = button.textContent; button.textContent = 'Saving…'; }
+    }
+  });
+  document.addEventListener('click', event => {
+    const templateTrigger = event.target.closest('[data-modal-template]');
+    if (templateTrigger) {
+      const template = document.querySelector(templateTrigger.dataset.modalTemplate);
+      if (!template) return;
+      event.preventDefault();
+      opener = templateTrigger;
+      content.replaceChildren(template.content.cloneNode(true));
+      dialog.showModal();
+      requestAnimationFrame(focusModalControl);
+      return;
+    }
+    const option = event.target.closest('.patient-option');
+    if (option) {
+      const component = option.closest('.patient-search-component');
+      const input = component.querySelector('[data-patient-search]');
+      const hidden = component.querySelector('input[type="hidden"][name="patient"]');
+      const results = component.querySelector('.patient-search-results');
+      hidden.value = option.dataset.patientId;
+      input.value = option.dataset.patientLabel;
+      input.dataset.selectedLabel = input.value;
+      input.setAttribute('aria-expanded', 'false');
+      input.removeAttribute('aria-activedescendant');
+      results.replaceChildren();
+      component.querySelector('[data-patient-selection-status]')?.replaceChildren(document.createTextNode('Patient selected.'));
+      input.focus();
+      return;
+    }
+    const more = event.target.closest('.patient-search-more');
+    if (more) return;
+    if (!event.target.closest('[data-confirm-action]')) return;
+    const form = confirmationForm;
+    if (!form) return;
+    confirmationForm = null;
+    form.dataset.confirmed = 'true';
+    closeDialog(true);
+    form.requestSubmit();
+  });
+  document.addEventListener('keydown', event => {
+    const input = event.target.closest('[data-patient-search]');
+    if (!input) return;
+    const component = input.closest('.patient-search-component');
+    const options = [...component.querySelectorAll('.patient-option')];
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      if (!options.length) return;
+      event.preventDefault();
+      let current = options.findIndex(option => option.id === input.getAttribute('aria-activedescendant'));
+      current = event.key === 'ArrowDown' ? Math.min(current + 1, options.length - 1) : Math.max(current - 1, 0);
+      input.setAttribute('aria-activedescendant', options[current].id);
+      options.forEach((option, index) => option.setAttribute('aria-selected', String(index === current)));
+    } else if (event.key === 'Enter' && input.getAttribute('aria-activedescendant')) {
+      const active = component.querySelector(`#${CSS.escape(input.getAttribute('aria-activedescendant'))}`);
+      if (active) { event.preventDefault(); active.click(); }
+    } else if (event.key === 'Escape') {
+      input.setAttribute('aria-expanded', 'false');
+      input.removeAttribute('aria-activedescendant');
+      component.querySelector('.patient-search-results')?.replaceChildren();
+    }
+  });
+  initPatientSearch(document);
+})();
+</script>{% block scripts %}{% endblock %}</body></html>

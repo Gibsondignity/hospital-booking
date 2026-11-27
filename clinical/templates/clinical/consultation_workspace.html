@@ -1,10 +1,10 @@
-{% extends "dashboard/base.html" %}
+{% extends base_template|default:"dashboard/base.html" %}
 {% load static %}
 {% block extra_head %}<link rel="stylesheet" href="{% static 'clinical/clinical.css' %}">{% endblock %}
 
 {% block page_title %}{{ page_title }} · {{ patient.full_name }}{% endblock %}
 {% block content %}
-<section class="panel" style="padding:0;overflow:hidden;margin-bottom:16px">
+{% if not modal_request %}<section class="panel" style="padding:0;overflow:hidden;margin-bottom:16px">
   <div class="clinical-hero">
     <div class="clinical-hero-row">
       <div>
@@ -30,6 +30,7 @@
     {% endif %}
   </div>
 </section>
+{% elif modal_section and not modal_request %}<p class="muted"><a href="{% url 'clinical:consultation' visit.pk %}">Back to consultation</a></p>{% endif %}
 
 {% if limited_mode %}<div class="alert">Pre-consultation mode: you may record visual acuity and basic measurements only. Diagnosis, prescription, clinical notes, and finalization remain restricted to the assigned practitioner.</div>{% endif %}
 
@@ -50,7 +51,7 @@
 
 {% if form_errors %}<div class="alert clinical-errors"><strong>Please correct the following:</strong><ul>{% for error in form_errors %}<li>{{ error }}</li>{% endfor %}</ul></div>{% endif %}
 
-<div class="clinical-tabs" role="tablist">
+{% if not modal_section %}<div class="clinical-tabs" role="tablist">
   {% if not limited_mode %}<button class="tab-btn{% if active_tab == 'history' %} active{% endif %}" data-tab="history" role="tab">Complaint & History</button>{% endif %}
   <button class="tab-btn{% if active_tab == 'visual_acuity' %} active{% endif %}" data-tab="visual_acuity" role="tab">Visual Acuity</button>
   {% if not limited_mode %}<button class="tab-btn{% if active_tab == 'refraction' %} active{% endif %}" data-tab="refraction" role="tab">Refraction</button>{% endif %}
@@ -64,6 +65,7 @@
   <button class="tab-btn{% if active_tab == 'review' %} active{% endif %}" data-tab="review" role="tab">Review & Finalize</button>
   {% endif %}
 </div>
+{% endif %}
 
 <div class="tab-panels">
   <!-- History -->
@@ -71,7 +73,7 @@
   <div id="tab-history" class="tab-panel{% if active_tab == 'history' %} active{% endif %}">
     <section class="panel">
       <h3 class="section-title">Complaint & History</h3>
-      <form method="post">{% csrf_token %}<input type="hidden" name="section" value="history">
+      {% if modal_section == 'history' %}<form method="post" action="?edit=history" hx-post="?edit=history" hx-target="#clinic-modal-content" hx-swap="innerHTML" data-modal-form>{% csrf_token %}<input type="hidden" name="section" value="history">
         <div class="form-grid">
           <div><label>Chief complaint</label>{{ history_form.chief_complaint }}</div>
           <div><label>Duration</label>{{ history_form.complaint_duration }}</div>
@@ -89,7 +91,7 @@
           <div class="full"><label>Additional history</label>{{ history_form.additional_history }}</div>
         </div>
         <div class="actions">{% if can_edit %}<button type="submit" class="btn btn-primary">Save history</button>{% endif %}</div>
-      </form>
+      </form>{% else %}{% include "clinical/_section_summary.html" with section_slug="history" section_title="Complaint & history" summary_fields=section_summaries.history %}{% endif %}
     </section>
   </div>
   {% endif %}
@@ -98,7 +100,7 @@
   <div id="tab-visual_acuity" class="tab-panel{% if active_tab == 'visual_acuity' %} active{% endif %}">
     <section class="panel">
       <h3 class="section-title">Visual acuity</h3>
-      <form method="post">{% csrf_token %}<input type="hidden" name="section" value="visual_acuity">
+      {% if modal_section == 'visual_acuity' %}<form method="post" action="?edit=visual_acuity" hx-post="?edit=visual_acuity" hx-target="#clinic-modal-content" hx-swap="innerHTML" data-modal-form>{% csrf_token %}<input type="hidden" name="section" value="visual_acuity">
         <div style="overflow-x:auto">
         <table class="eye-table">
           <thead><tr><th>Measurement</th><th style="width:140px">OD · Right eye</th><th style="width:140px">OS · Left eye</th><th>OU · Both eyes</th></tr></thead>
@@ -113,7 +115,7 @@
         </div>
         <div style="margin-top:12px"><label>Notes</label>{{ visual_acuity_form.notes }}</div>
         <div class="actions">{% if can_edit_observations %}<button type="submit" class="btn btn-primary">Save visual acuity</button>{% endif %}</div>
-      </form>
+      </form>{% else %}{% include "clinical/_section_summary.html" with section_slug="visual_acuity" section_title="Visual acuity" summary_fields=section_summaries.visual_acuity %}{% endif %}
     </section>
   </div>
 
@@ -122,7 +124,7 @@
   <div id="tab-refraction" class="tab-panel{% if active_tab == 'refraction' %} active{% endif %}">
     <section class="panel">
       <h3 class="section-title">Objective refraction</h3>
-      <form method="post">{% csrf_token %}<input type="hidden" name="section" value="refraction_objective">
+      {% if modal_section == 'refraction_objective' %}<form method="post" action="?edit=refraction_objective" hx-post="?edit=refraction_objective" hx-target="#clinic-modal-content" hx-swap="innerHTML" data-modal-form>{% csrf_token %}<input type="hidden" name="section" value="refraction_objective">
         <div style="overflow-x:auto">
         <table class="eye-table">
           <thead><tr><th>Field</th><th>OD</th><th>OS</th></tr></thead>
@@ -139,11 +141,11 @@
         </div>
         <div style="margin-top:12px"><label>Notes</label>{{ refraction_objective_form.notes }}</div>
         <div class="actions">{% if can_edit %}<button type="submit" class="btn btn-primary">Save objective refraction</button>{% endif %}</div>
-      </form>
+      </form>{% else %}{% include "clinical/_section_summary.html" with section_slug="refraction_objective" section_title="Objective refraction" summary_fields=section_summaries.refraction_objective %}{% endif %}
     </section>
     <section class="panel" style="margin-top:16px">
       <h3 class="section-title">Subjective / final refraction</h3>
-      <form method="post">{% csrf_token %}<input type="hidden" name="section" value="refraction_subjective">
+      {% if modal_section == 'refraction_subjective' %}<form method="post" action="?edit=refraction_subjective" hx-post="?edit=refraction_subjective" hx-target="#clinic-modal-content" hx-swap="innerHTML" data-modal-form>{% csrf_token %}<input type="hidden" name="section" value="refraction_subjective">
         <div style="overflow-x:auto">
         <table class="eye-table">
           <thead><tr><th>Field</th><th>OD</th><th>OS</th></tr></thead>
@@ -160,7 +162,7 @@
         </div>
         <div style="margin-top:12px"><label>Notes</label>{{ refraction_subjective_form.notes }}</div>
         <div class="actions">{% if can_edit %}<button type="submit" class="btn btn-primary">Save subjective refraction</button>{% endif %}</div>
-      </form>
+      </form>{% else %}{% include "clinical/_section_summary.html" with section_slug="refraction_subjective" section_title="Final refraction" summary_fields=section_summaries.refraction_subjective %}{% endif %}
     </section>
   </div>
   {% endif %}
@@ -169,7 +171,7 @@
   <div id="tab-measurements" class="tab-panel{% if active_tab == 'measurements' %} active{% endif %}">
     <section class="panel">
       <h3 class="section-title">Intraocular pressure (IOP)</h3>
-      <form method="post">{% csrf_token %}<input type="hidden" name="section" value="measurements">
+      {% if modal_section == 'measurements' %}<form method="post" action="?edit=measurements" hx-post="?edit=measurements" hx-target="#clinic-modal-content" hx-swap="innerHTML" data-modal-form>{% csrf_token %}<input type="hidden" name="section" value="measurements">
         <div style="overflow-x:auto">
         <table class="eye-table">
           <thead><tr><th>Field</th><th>OD</th><th>OS</th></tr></thead>
@@ -202,7 +204,7 @@
           <div><label>OS K2 axis</label>{{ measurements_form.os_k2_axis }}</div>
         </div>
         <div class="actions">{% if can_edit_observations %}<button type="submit" class="btn btn-primary">Save measurements</button>{% endif %}</div>
-      </form>
+      </form>{% else %}{% include "clinical/_section_summary.html" with section_slug="measurements" section_title="Measurements & IOP" summary_fields=section_summaries.measurements %}{% endif %}
     </section>
   </div>
 
@@ -212,7 +214,7 @@
     <div class="two-eye">
       <section class="panel">
         <h3 class="section-title">Anterior segment · OD</h3>
-        <form method="post">{% csrf_token %}<input type="hidden" name="section" value="findings_od">
+        {% if modal_section == 'findings_od' %}<form method="post" action="?edit=findings_od" hx-post="?edit=findings_od" hx-target="#clinic-modal-content" hx-swap="innerHTML" data-modal-form>{% csrf_token %}<input type="hidden" name="section" value="findings_od">
           <div class="form-grid">
             <div><label>Eyelids</label>{{ findings_od_form.eyelids }}</div>
             <div><label>Lashes</label>{{ findings_od_form.lashes }}</div>
@@ -234,11 +236,11 @@
             <div class="full"><label>Other fundus findings</label>{{ findings_od_form.fundus_notes }}</div>
           </div>
           <div class="actions">{% if can_edit %}<button type="submit" class="btn btn-primary">Save OD findings</button>{% endif %}</div>
-        </form>
+        </form>{% else %}{% include "clinical/_section_summary.html" with section_slug="findings_od" section_title="OD eye findings" summary_fields=section_summaries.findings_od %}{% endif %}
       </section>
       <section class="panel">
         <h3 class="section-title">Anterior segment · OS</h3>
-        <form method="post">{% csrf_token %}<input type="hidden" name="section" value="findings_os">
+        {% if modal_section == 'findings_os' %}<form method="post" action="?edit=findings_os" hx-post="?edit=findings_os" hx-target="#clinic-modal-content" hx-swap="innerHTML" data-modal-form>{% csrf_token %}<input type="hidden" name="section" value="findings_os">
           <div class="form-grid">
             <div><label>Eyelids</label>{{ findings_os_form.eyelids }}</div>
             <div><label>Lashes</label>{{ findings_os_form.lashes }}</div>
@@ -260,7 +262,7 @@
             <div class="full"><label>Other fundus findings</label>{{ findings_os_form.fundus_notes }}</div>
           </div>
           <div class="actions">{% if can_edit %}<button type="submit" class="btn btn-primary">Save OS findings</button>{% endif %}</div>
-        </form>
+        </form>{% else %}{% include "clinical/_section_summary.html" with section_slug="findings_os" section_title="OS eye findings" summary_fields=section_summaries.findings_os %}{% endif %}
       </section>
     </div>
   </div>
@@ -269,6 +271,17 @@
   <div id="tab-diagnosis" class="tab-panel{% if active_tab == 'diagnosis' %} active{% endif %}">
     <section class="panel">
       <h3 class="section-title">Diagnoses</h3>
+      {% if modal_section == 'diagnosis_add' %}
+      <form method="post" action="?edit=diagnosis_add" hx-post="?edit=diagnosis_add" hx-target="#clinic-modal-content" hx-swap="innerHTML" data-modal-form>{% csrf_token %}<input type="hidden" name="section" value="diagnosis_add">
+        <div class="form-grid">
+          <div><label>{{ diagnosis_form.diagnosis.label }}</label>{{ diagnosis_form.diagnosis }}</div>
+          <div><label>{{ diagnosis_form.custom_name.label }}</label>{{ diagnosis_form.custom_name }}</div>
+          <div class="full"><label>{{ diagnosis_form.notes.label }}</label>{{ diagnosis_form.notes }}</div>
+          <div><label>{{ diagnosis_form.is_primary }} {{ diagnosis_form.is_primary.label }}</label></div>
+        </div>
+        <div class="actions"><button type="submit" class="btn btn-primary">Add diagnosis</button></div>
+      </form>
+      {% else %}
       {% if diagnoses %}
       <div style="overflow-x:auto">
       <table class="eye-table">
@@ -288,16 +301,7 @@
       {% else %}
       <p class="muted">No diagnoses recorded yet.</p>
       {% endif %}
-      {% if can_edit %}
-      <form method="post" style="margin-top:16px">{% csrf_token %}<input type="hidden" name="section" value="diagnosis_add">
-        <div class="form-grid">
-          <div><label>{{ diagnosis_form.diagnosis.label }}</label>{{ diagnosis_form.diagnosis }}</div>
-          <div><label>{{ diagnosis_form.custom_name.label }}</label>{{ diagnosis_form.custom_name }}</div>
-          <div class="full"><label>{{ diagnosis_form.notes.label }}</label>{{ diagnosis_form.notes }}</div>
-          <div><label>{{ diagnosis_form.is_primary }} {{ diagnosis_form.is_primary.label }}</label></div>
-        </div>
-        <div class="actions"><button type="submit" class="btn btn-primary">Add diagnosis</button></div>
-      </form>
+      {% if 'diagnosis_add' in editable_sections %}<a class="btn btn-secondary" data-modal-trigger aria-haspopup="dialog" href="{% url 'clinical:consultation' visit.pk %}?edit=diagnosis_add" hx-get="{% url 'clinical:consultation' visit.pk %}?edit=diagnosis_add" hx-target="#clinic-modal-content" hx-swap="innerHTML">Add diagnosis</a>{% endif %}
       {% endif %}
     </section>
   </div>
@@ -306,7 +310,7 @@
   <div id="tab-assessment" class="tab-panel{% if active_tab == 'assessment' %} active{% endif %}">
     <section class="panel">
       <h3 class="section-title">Assessment & clinical notes</h3>
-      <form method="post">{% csrf_token %}<input type="hidden" name="section" value="assessment">
+      {% if modal_section == 'assessment' %}<form method="post" action="?edit=assessment" hx-post="?edit=assessment" hx-target="#clinic-modal-content" hx-swap="innerHTML" data-modal-form>{% csrf_token %}<input type="hidden" name="section" value="assessment">
         <div class="form-grid">
           <div class="full"><label>Clinical assessment</label>{{ assessment_form.clinical_assessment }}</div>
           <div class="full"><label>Clinical impression</label>{{ assessment_form.clinical_impression }}</div>
@@ -323,7 +327,7 @@
           <div class="full"><label>Notes</label>{{ assessment_form.referral_notes }}</div>
         </div>
         <div class="actions">{% if can_edit %}<button type="submit" class="btn btn-primary">Save assessment</button>{% endif %}</div>
-      </form>
+      </form>{% else %}{% include "clinical/_section_summary.html" with section_slug="assessment" section_title="Assessment & clinical notes" summary_fields=section_summaries.assessment %}{% endif %}
     </section>
   </div>
 
@@ -337,7 +341,8 @@
         <br><span class="muted">OD: {{ previous_prescription.od_sphere|default:"Plano" }} / {{ previous_prescription.od_cylinder|default:"—" }} × {{ previous_prescription.od_axis|default:"—" }} · Add {{ previous_prescription.od_add|default:"—" }} · OS: {{ previous_prescription.os_sphere|default:"Plano" }} / {{ previous_prescription.os_cylinder|default:"—" }} × {{ previous_prescription.os_axis|default:"—" }} · Add {{ previous_prescription.os_add|default:"—" }} · PD {{ previous_prescription.binocular_pd|default:"—" }} · {{ previous_prescription.get_prescription_type_display }}</span>
       </div>
       {% endif %}
-      <form method="post">{% csrf_token %}<input type="hidden" name="section" value="prescription">
+      {% if can_edit and refraction_subjective %}<form method="post" action="{% url 'clinical:consultation' visit.pk %}" class="copy-refraction-action">{% csrf_token %}<input type="hidden" name="section" value="copy_final_refraction"><button type="submit" class="btn btn-secondary">Copy saved final refraction to draft</button><span class="muted">You will review the copied values before issue.</span></form>{% endif %}
+      {% if modal_section == 'prescription' %}<form method="post" action="?edit=prescription" hx-post="?edit=prescription" hx-target="#clinic-modal-content" hx-swap="innerHTML" data-modal-form>{% csrf_token %}<input type="hidden" name="section" value="prescription">
         <div class="form-grid">
           <div><label>Type</label>{{ prescription_form.prescription_type }}</div>
           <div><label>Issue date</label>{{ prescription_form.issue_date }}</div>
@@ -383,7 +388,7 @@
         <p class="muted" style="margin-top:8px;font-size:12px">Default validity applied: expires {{ prescription_form.valid_until.value|date:"d M Y" }} (based on clinic configuration).</p>
         {% endif %}
         <div class="actions">{% if can_edit %}<button type="submit" class="btn btn-primary">Save prescription</button>{% endif %}</div>
-      </form>
+      </form>{% else %}{% include "clinical/_section_summary.html" with section_slug="prescription" section_title="Eyeglass prescription" summary_fields=section_summaries.prescription %}{% endif %}
     </section>
   </div>
 
@@ -391,7 +396,7 @@
   <div id="tab-follow_up" class="tab-panel{% if active_tab == 'follow_up' %} active{% endif %}">
     <section class="panel">
       <h3 class="section-title">Follow-up recommendation</h3>
-      <form method="post">{% csrf_token %}<input type="hidden" name="section" value="follow_up">
+      {% if modal_section == 'follow_up' %}<form method="post" action="?edit=follow_up" hx-post="?edit=follow_up" hx-target="#clinic-modal-content" hx-swap="innerHTML" data-modal-form>{% csrf_token %}<input type="hidden" name="section" value="follow_up">
         <div class="form-grid">
           <div><label>Required</label>{{ follow_up_form.required }}</div>
           <div><label>Due date</label>{{ follow_up_form.due_date }}</div>
@@ -399,13 +404,11 @@
           <div><label>Reason</label>{{ follow_up_form.reason }}</div>
           <div class="full"><label>Notes</label>{{ follow_up_form.notes }}</div>
         </div>
-        <div class="actions">
-          {% if can_edit %}<button type="submit" class="btn btn-primary">Save follow-up</button>{% endif %}
-          {% if follow_up.required and follow_up.due_date %}
-          <button type="submit" name="section" value="create_follow_up_appointment" class="btn">Create appointment from follow-up</button>
-          {% endif %}
-        </div>
-      </form>
+        <div class="actions">{% if can_edit %}<button type="submit" class="btn btn-primary">Save follow-up</button>{% endif %}</div>
+      </form>{% else %}{% include "clinical/_section_summary.html" with section_slug="follow_up" section_title="Follow-up recommendation" summary_fields=section_summaries.follow_up %}{% endif %}
+      {% if not modal_section and follow_up.required and follow_up.due_date and can_edit %}
+      <form method="post" action="{% url 'clinical:consultation' visit.pk %}" data-confirm-submit data-confirm-title="Create appointment" data-confirm-message="Create an appointment using this saved follow-up?">{% csrf_token %}<input type="hidden" name="section" value="create_follow_up_appointment"><button type="submit" class="btn">Create appointment from follow-up</button></form>
+      {% endif %}
     </section>
   </div>
 

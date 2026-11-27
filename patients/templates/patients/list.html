@@ -11,14 +11,11 @@
         <p>Find a patient by name, record number, phone, or Ghana Card.</p>
       </div>
       <div class="toolbar-actions">
-        <form method="get" class="search-form" role="search">
-          <label class="sr-only" for="patient-search">Search patients</label>
-          <input id="patient-search" class="search-input" type="search" name="q" value="{{ query }}" placeholder="Search patients">
-          <button class="btn btn-secondary" type="submit">Search</button>
-        </form>
-        {% if perms.patients.add_patient %}<a class="btn btn-primary" href="{% url 'patients:create' %}">Register patient</a>{% endif %}
+        <button class="btn btn-secondary" type="button" data-modal-template="#patient-search-modal" aria-haspopup="dialog">Search patients</button>
+        {% if perms.patients.add_patient %}<a class="btn btn-primary" data-modal-trigger hx-get="{% url 'patients:create' %}" hx-target="#clinic-modal-content" hx-swap="innerHTML" href="{% url 'patients:create' %}">Register patient</a>{% endif %}
       </div>
     </div>
+    <template id="patient-search-modal"><section class="modal-panel" role="document" aria-labelledby="clinic-modal-title"><header class="modal-heading"><h2 id="clinic-modal-title">Search patients</h2><button class="icon-button modal-close" type="button" data-modal-close aria-label="Close dialog">×</button></header><div class="modal-body"><form method="get" class="search-form" role="search" data-modal-form><label for="patient-search">Search by name, patient number, phone, or Ghana Card</label><input id="patient-search" class="search-input" type="search" name="q" value="{{ query }}" placeholder="Search patients"><input type="hidden" name="page" value="{{ page_obj.number }}"><div class="form-actions"><button class="btn btn-secondary" type="button" data-modal-close>Cancel</button><button class="btn btn-primary" type="submit">Search patients</button></div></form></div></section></template>
 
     <div class="table-wrap">
       <table class="data-table">
@@ -40,7 +37,7 @@
               <td><a class="btn btn-secondary btn-sm" href="{{ patient.get_absolute_url }}">View</a></td>
             </tr>
           {% empty %}
-            <tr><td colspan="7" class="table-empty-cell"><div class="empty-state"><strong>{% if query %}No matching patients{% else %}No patients registered{% endif %}</strong><p>{% if query %}Try another name, record number, phone, or Ghana Card.{% else %}Register the first patient to begin building the clinic directory.{% endif %}</p>{% if not query and perms.patients.add_patient %}<a class="btn btn-primary" href="{% url 'patients:create' %}">Register patient</a>{% endif %}</div></td></tr>
+            <tr><td colspan="7" class="table-empty-cell"><div class="empty-state"><strong>{% if query %}No matching patients{% else %}No patients registered{% endif %}</strong><p>{% if query %}Try another name, record number, phone, or Ghana Card.{% else %}Register the first patient to begin building the clinic directory.{% endif %}</p>{% if not query and perms.patients.add_patient %}<a class="btn btn-primary" data-modal-trigger hx-get="{% url 'patients:create' %}" hx-target="#clinic-modal-content" hx-swap="innerHTML" href="{% url 'patients:create' %}">Register patient</a>{% endif %}</div></td></tr>
           {% endfor %}
         </tbody>
       </table>

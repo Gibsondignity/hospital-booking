@@ -39,6 +39,7 @@ class Appointment(models.Model):
     notes = models.TextField(blank=True)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.SCHEDULED, db_index=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="created_appointments")
+    public_request = models.OneToOneField("appointment.AppointmentRequest", on_delete=models.PROTECT, null=True, blank=True, related_name="appointment")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -64,3 +65,36 @@ class Appointment(models.Model):
             prefix = clinic.appointment_number_prefix if clinic else "APT"
             self.reference = next_identifier(key="appointment", prefix=prefix)
             return super().save(*args, **kwargs)
+
+
+class AppointmentRequest(models.Model):
+    """Minimal public intake, private to reception until it becomes an appointment."""
+
+    class Status(models.TextChoices):
+        NEW = "new", "New request"
+        MATCHED = "matched", "Patient matched"
+        CONVERTED = "converted", "Appointment confirmed"
+        CLOSED = "closed", "Closed"
+
+    class PatientMatch(models.TextChoices):
+        EXISTING = "existing", "Existing patient"
+        REGISTERED = "registered", "New patient registered"
+
+    contact_name = models.CharField(max_length=160)
+    phone = models.CharField(max_length=20, db_index=True)
+    email = models.EmailField(blank=True)
+    preferred_service = models.CharField(max_length=120)
+    preferred_date = models.DateField()
+    preferred_time = models.TimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.NEW, db_index=True)
+    matched_patient = models.ForeignKey("patients.Patient", on_delete=models.PROTECT, null=True, blank=True, related_name="appointment_requests")
+    patient_match = models.CharField(max_length=16, choices=PatientMatch.choices, blank=True)
+    handled_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="handled_appointment_requests")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        permissions = [("manage_appointment_requests", "Can manage public appointment requests")]
+    def __str__(self):
+        return f"Request {self.pk} · {self.contact_name}"

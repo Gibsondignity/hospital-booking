@@ -1,11 +1,11 @@
-{% extends "dashboard/base.html" %}
+{% extends base_template|default:"dashboard/base.html" %}
 
 {% block page_title %}{{ page_title }}{% endblock %}
 {% block page_subtitle %}<p class="topbar-subtitle">Check in an unscheduled patient and place them into today’s care workflow.</p>{% endblock %}
 
 {% block content %}
   <section class="panel form-card">
-    <form method="post" novalidate>
+    <form method="post" action="{{ request.get_full_path }}" novalidate{% if modal_request %} data-modal-form hx-post="{{ request.get_full_path }}" hx-target="#clinic-modal-content" hx-swap="innerHTML"{% endif %}>
       {% csrf_token %}
       {{ form.non_field_errors }}
 
@@ -15,7 +15,15 @@
           <p>Identify the patient and assign the clinician responsible for this visit.</p>
         </div>
         <div class="form-grid">
-          {% include "shared/field.html" with field=form.patient %}
+          <div class="field patient-search-component">
+            <label for="{{ form.patient_search.id_for_label }}">Patient<span class="required-mark" aria-hidden="true">*</span><span class="sr-only"> required</span></label>
+            {{ form.patient_search }}
+            {{ form.patient.as_hidden }}
+            {{ form.patient.errors }}
+            <div class="patient-search-results" id="patient-search-results" role="listbox" aria-label="Patient search results"></div>
+            <p class="patient-selection-status" data-patient-selection-status role="status" aria-live="polite">{% if form.selected_patient %}Selected: {{ form.selected_patient.full_name }} · {{ form.selected_patient.patient_number }}{% endif %}</p>
+            <p class="helptext" role="status">Search by patient number, name, or normalised phone.</p>
+          </div>
           {% include "shared/field.html" with field=form.practitioner %}
         </div>
       </div>
@@ -32,7 +40,7 @@
       </div>
 
       <div class="form-actions">
-        <a class="btn btn-secondary" href="{% url 'visits:list' %}">Cancel</a>
+        {% if modal_request %}<button class="btn btn-secondary" type="button" data-modal-close>Cancel</button>{% else %}<a class="btn btn-secondary" href="{% url 'visits:list' %}">Cancel</a>{% endif %}
         <button class="btn btn-primary" type="submit">{{ submit_label }}</button>
       </div>
     </form>

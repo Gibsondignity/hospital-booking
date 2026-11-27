@@ -1,6 +1,9 @@
 from datetime import date, timedelta
 
+from django.contrib.auth import get_user_model
+from django.db import connection
 from django.db import IntegrityError, transaction
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -109,3 +112,59 @@ class PatientViewTests(ClinicTestCase):
         response = self.client.post(reverse("patients:medical_history", args=[patient.pk]), {"allergies": "Penicillin", "existing_conditions": "", "current_medications": "", "previous_eye_surgery": "", "family_eye_disease_history": "", "other_notes": ""})
         self.assertEqual(response.status_code, 302)
         self.assertEqual(PatientMedicalHistory.objects.get(patient=patient).allergies, "Penicillin")
+
+    def test_medical_history_get_does_not_create_a_record(self):
+        patient = self.make_patient()
+        self.client.force_login(self.clinician)
+        response = self.client.get(reverse("patients:medical_history", args=[patient.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(PatientMedicalHistory.objects.filter(patient=patient).exists())
+
+    def test_patient_lookup_returns_a_small_page_and_checks_permission(self):
+        for index in range(11):
+            self.make_patient(first_name=f"Ama{index:02}", phone=f"+2332455543{index:02}")
+        self.client.force_login(self.receptionist)
+        response = self.client.get(reverse("patients:lookup"), {"q": "Ama"}, headers={"HX-Request": "true"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content.count(b"class=\"patient-option\""), 8)
+        self.assertContains(response, "More matches")
+
+        unprivileged = get_user_model().objects.create_user(username="unprivileged", password="TestPass-482!")
+        self.client.force_login(unprivileged)
+        self.assertEqual(self.client.get(reverse("patients:lookup"), {"q": "Ama"}).status_code, 403)
+
+    def test_patient_registration_duplicate_can_be_corrected_in_modal(self):
+        self.make_patient(first_name="Ama", last_name="Owusu", phone="0245554321")
+        self.client.force_login(self.receptionist)
+        url = reverse("patients:create")
+        data = {"first_name": "Ama", "last_name": "Owusu", "date_of_birth": "1994-04-12", "gender": "female", "phone": "0245554321"}
+        response = self.client.post(url, data, headers={"HX-Request": "true"})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Potential duplicate records found")
+        self.assertContains(response, "EC-000001")
+
+        response = self.client.post(url, {**data, "confirm_duplicate": "true"}, headers={"HX-Request": "true"})
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(response.headers["HX-Trigger"], "clinic-modal-saved")
+        self.assertEqual(Patient.objects.count(), 2)
+
+    def test_form_modal_request_keeps_full_page_permission_checks(self):
+        self.client.force_login(self.accountant)
+        url = reverse("patients:create")
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertEqual(self.client.get(url, headers={"HX-Request": "true"}).status_code, 403)
+
+    def test_patient_search_is_debounced_server_side_without_full_register_options(self):
+        Patient.objects.bulk_create([
+            Patient(patient_number=f"FIX-{index:06d}", first_name=f"Synthetic{index}", last_name="Patient", date_of_birth=date(1990, 1, 1), gender=Patient.Gender.OTHER, phone=f"+233200{index:07d}", registered_by=self.receptionist)
+            for index in range(1000)
+        ])
+        self.client.force_login(self.receptionist)
+        with CaptureQueriesContext(connection) as captured:
+            response = self.client.get(reverse("appointment:create"))
+        patient_queries = sum("patients_patient" in query["sql"] for query in captured)
+        print(f"APPOINTMENT_FORM_METRICS bytes={len(response.content)} patient_queries={patient_queries}")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(patient_queries, 0)
+        self.assertNotContains(response, "FIX-000999")
+        self.assertContains(response, "data-patient-search")

@@ -18,7 +18,10 @@ urlpatterns = [
     path("consultation/<int:visit_pk>/complete/", views.visit_complete, name="visit_complete"),
     path("examination/<int:pk>/", views.examination_detail, name="examination_detail"),
     path("examination/<int:pk>/amend/", views.examination_amend, name="examination_amend"),
+    path("examination/<int:pk>/patient-summary/release/", views.patient_summary_release, name="patient_summary_release"),
+    path("examination/<int:pk>/patient-summary/", views.patient_summary, name="patient_summary"),
     path("prescription/<int:pk>/", views.prescription_detail, name="prescription_detail"),
+    path("prescription/<int:pk>/finalize/", views.prescription_finalize, name="prescription_finalize"),
     path("prescription/<int:pk>/print/", views.prescription_print, name="prescription_print"),
     path("diagnoses/search/", views.ajax_diagnoses, name="ajax_diagnoses"),
 ]

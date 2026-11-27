@@ -3,7 +3,7 @@
 {% block page_subtitle %}<p class="topbar-subtitle">Monitor arrivals and move each patient into the appropriate stage of care.</p>{% endblock %}
 {% block content %}
 <section class="panel table-panel">
-  <div class="toolbar"><div class="toolbar-copy"><h2 class="panel-title">Live queue</h2><p>Waiting and active consultations for today.</p></div>{% if perms.visits.add_visit %}<a class="btn btn-primary" href="{% url 'visits:walk_in' %}">Register walk-in</a>{% endif %}</div>
+  <div class="toolbar"><div class="toolbar-copy"><h2 class="panel-title">Live queue</h2><p>Waiting and active consultations for today.</p></div>{% if perms.visits.add_visit %}<a class="btn btn-primary" data-modal-trigger hx-get="{% url 'visits:walk_in' %}" hx-target="#clinic-modal-content" hx-swap="innerHTML" href="{% url 'visits:walk_in' %}">Register walk-in</a>{% endif %}</div>
   <div class="table-wrap"><table class="data-table"><thead><tr><th>Patient</th><th>Arrival</th><th>Wait</th><th>Appointment</th><th>Practitioner</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>
     {% for visit in visits %}<tr>
       <td><div class="patient-cell"><a href="{{ visit.patient.get_absolute_url }}">{{ visit.patient.full_name }}</a><span>{{ visit.patient.patient_number }}</span></div></td><td><strong>{{ visit.checked_in_at|time:"H:i" }}</strong></td><td>{{ visit.checked_in_at|timesince }}</td>

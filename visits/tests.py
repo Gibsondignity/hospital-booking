@@ -30,6 +30,19 @@ class VisitTests(ClinicTestCase):
         self.assertEqual(visit.visit_type, Visit.VisitType.WALK_IN)
         self.assertIsNone(visit.appointment)
 
+    def test_walk_in_form_opens_in_modal_with_preselected_patient_context(self):
+        patient = self.make_patient()
+        self.client.force_login(self.receptionist)
+        response = self.client.get(reverse("visits:walk_in"), {"patient": patient.pk}, headers={"HX-Request": "true"})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'data-modal-form')
+        self.assertContains(response, f'value="{patient.full_name} · {patient.patient_number}"')
+
+        response = self.client.post(reverse("visits:walk_in"), {"patient": patient.pk, "patient_search": patient.full_name, "practitioner": self.clinician.pk, "chief_complaint": "Routine review", "notes": ""}, headers={"HX-Request": "true"})
+        self.assertEqual(response.status_code, 204)
+        visit = Visit.objects.get(patient=patient)
+        self.assertEqual(visit.visit_type, Visit.VisitType.WALK_IN)
+
     def test_waiting_queue_shows_checked_in_patient(self):
         appointment = self.make_appointment()
         self.client.force_login(self.receptionist)

@@ -6,11 +6,13 @@ from django.core.paginator import Paginator
 from django.db.models import Count, Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
 from accounts.models import StaffRole
 from clinic.auth import clinic_permission_required
+from dashboard.modal import form_saved_response, render_dashboard_form
 from clinical.models import EyeglassPrescription
 
 from .forms import (
@@ -126,8 +128,8 @@ def order_create(request, prescription_pk):
             _message_error(request, exc)
         else:
             messages.success(request, f"Draft optical order {order.order_number} created.")
-            return redirect("optical:order_detail", pk=order.pk)
-    return render(request, "optical/order_form.html", {
+            return form_saved_response(request, reverse("optical:order_detail", kwargs={"pk": order.pk}))
+    return render_dashboard_form(request, "optical/order_form.html", {
         "order_form": order_form, "item_form": item_form, "prescription": prescription,
         "frames": Frame.objects.active().select_related("category").order_by("-quantity_in_stock", "brand", "name"),
         "expired": expired, "page_title": "Create glasses order",
@@ -161,8 +163,8 @@ def order_edit(request, pk):
             _message_error(request, exc)
         else:
             messages.success(request, "Order details and pricing updated.")
-            return redirect("optical:order_detail", pk=pk)
-    return render(request, "optical/order_edit.html", {"form": form, "order": order})
+            return form_saved_response(request, reverse("optical:order_detail", kwargs={"pk": pk}))
+    return render_dashboard_form(request, "optical/order_edit.html", {"form": form, "order": order, "page_title": f"Edit {order.order_number}"})
 
 
 @clinic_permission_required("optical.add_opticalorderitem")
@@ -180,8 +182,8 @@ def order_item_add(request, pk):
             _message_error(request, exc)
         else:
             messages.success(request, "Additional pair added.")
-            return redirect("optical:order_detail", pk=order.pk)
-    return render(request, "optical/order_item_form.html", {"form": form, "order": order, "prescription": order.prescription, "frames": Frame.objects.active().select_related("category")})
+            return form_saved_response(request, reverse("optical:order_detail", kwargs={"pk": order.pk}))
+    return render_dashboard_form(request, "optical/order_item_form.html", {"form": form, "order": order, "prescription": order.prescription, "frames": Frame.objects.active().select_related("category"), "page_title": "Add another pair"})
 
 
 @clinic_permission_required("optical.delete_opticalorderitem")
@@ -238,8 +240,8 @@ def order_production(request, pk):
         order.updated_by = request.user
         order.save()
         messages.success(request, "Production details saved.")
-        return redirect("optical:order_detail", pk=pk)
-    return render(request, "optical/production_form.html", {"form": form, "order": order})
+        return form_saved_response(request, reverse("optical:order_detail", kwargs={"pk": pk}))
+    return render_dashboard_form(request, "optical/production_form.html", {"form": form, "order": order, "page_title": f"Production · {order.order_number}"})
 
 
 @clinic_permission_required("optical.perform_optical_quality_check")
@@ -250,10 +252,10 @@ def order_quality_check(request, pk):
         try:
             record_quality_check(order, request.user, passed=form.cleaned_data["passed"], notes=form.cleaned_data["notes"])
             messages.success(request, "Quality check recorded.")
-            return redirect("optical:order_detail", pk=pk)
+            return form_saved_response(request, reverse("optical:order_detail", kwargs={"pk": pk}))
         except ValidationError as exc:
             _message_error(request, exc)
-    return render(request, "optical/quality_form.html", {"form": form, "order": order})
+    return render_dashboard_form(request, "optical/quality_form.html", {"form": form, "order": order, "page_title": f"Quality check · {order.order_number}"})
 
 
 @clinic_permission_required("optical.collect_optical_order")
@@ -268,10 +270,10 @@ def order_collect(request, pk):
         try:
             collect_order(order, request.user, **values)
             messages.success(request, "Collection recorded successfully.")
-            return redirect("optical:order_detail", pk=pk)
+            return form_saved_response(request, reverse("optical:order_detail", kwargs={"pk": pk}))
         except ValidationError as exc:
             _message_error(request, exc)
-    return render(request, "optical/collection_confirm.html", {"form": form, "order": order})
+    return render_dashboard_form(request, "optical/collection_confirm.html", {"form": form, "order": order, "page_title": "Confirm collection"})
 
 
 @clinic_permission_required("optical.cancel_optical_order")
@@ -282,10 +284,10 @@ def order_cancel(request, pk):
         try:
             cancel_order(order, request.user, form.cleaned_data["reason"])
             messages.success(request, "Order cancelled.")
-            return redirect("optical:order_detail", pk=pk)
+            return form_saved_response(request, reverse("optical:order_detail", kwargs={"pk": pk}))
         except ValidationError as exc:
             _message_error(request, exc)
-    return render(request, "optical/cancel_form.html", {"form": form, "order": order})
+    return render_dashboard_form(request, "optical/cancel_form.html", {"form": form, "order": order, "page_title": f"Cancel {order.order_number}"})
 
 
 @clinic_permission_required("optical.view_frame")
@@ -311,8 +313,8 @@ def frame_create(request):
         if opening:
             adjust_frame_stock(frame, opening, InventoryMovement.MovementType.OPENING, request.user, "Opening stock")
         messages.success(request, f"Frame {frame.sku} created.")
-        return redirect("optical:frame_list")
-    return render(request, "shared/form.html", {"form": form, "page_title": "Add frame", "submit_label": "Save frame"})
+        return form_saved_response(request, reverse("optical:frame_list"))
+    return render_dashboard_form(request, "shared/form.html", {"form": form, "page_title": "Add frame", "submit_label": "Save frame"})
 
 
 @clinic_permission_required("optical.view_frame")
@@ -331,10 +333,10 @@ def stock_adjust(request):
         try:
             adjust_frame_stock(form.cleaned_data["frame"], form.cleaned_data["quantity"], form.cleaned_data["movement_type"], request.user, form.cleaned_data["notes"])
             messages.success(request, "Stock movement recorded.")
-            return redirect("optical:stock_movements")
+            return form_saved_response(request, reverse("optical:stock_movements"))
         except ValidationError as exc:
             _message_error(request, exc)
-    return render(request, "shared/form.html", {"form": form, "page_title": "Adjust frame stock", "submit_label": "Record movement"})
+    return render_dashboard_form(request, "shared/form.html", {"form": form, "page_title": "Adjust frame stock", "submit_label": "Record movement"})
 
 
 @clinic_permission_required("optical.view_inventorymovement")
@@ -356,8 +358,8 @@ def lens_create(request):
     if request.method == "POST" and form.is_valid():
         form.save()
         messages.success(request, "Lens product created.")
-        return redirect("optical:lens_list")
-    return render(request, "shared/form.html", {"form": form, "page_title": "Add lens product", "submit_label": "Save lens"})
+        return form_saved_response(request, reverse("optical:lens_list"))
+    return render_dashboard_form(request, "shared/form.html", {"form": form, "page_title": "Add lens product", "submit_label": "Save lens"})
 
 
 @clinic_permission_required("optical.add_lensfeature")
@@ -366,8 +368,8 @@ def feature_create(request):
     if request.method == "POST" and form.is_valid():
         form.save()
         messages.success(request, "Lens feature created.")
-        return redirect("optical:lens_list")
-    return render(request, "shared/form.html", {"form": form, "page_title": "Add lens feature", "submit_label": "Save feature"})
+        return form_saved_response(request, reverse("optical:lens_list"))
+    return render_dashboard_form(request, "shared/form.html", {"form": form, "page_title": "Add lens feature", "submit_label": "Save feature"})
 
 
 @clinic_permission_required("optical.view_opticallab")
@@ -381,5 +383,5 @@ def lab_create(request):
     if request.method == "POST" and form.is_valid():
         form.save()
         messages.success(request, "Optical laboratory created.")
-        return redirect("optical:lab_list")
-    return render(request, "shared/form.html", {"form": form, "page_title": "Add optical laboratory", "submit_label": "Save laboratory"})
+        return form_saved_response(request, reverse("optical:lab_list"))
+    return render_dashboard_form(request, "shared/form.html", {"form": form, "page_title": "Add optical laboratory", "submit_label": "Save laboratory"})

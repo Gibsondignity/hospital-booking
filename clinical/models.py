@@ -33,11 +33,42 @@ def _validate_visual_acuity(value):
     raise ValidationError("Enter clinical acuity notation such as 6/6, 6/60, CF, HM, PL, NPL, or N6.")
 
 
+class FinalizedExaminationProtectedQuerySet(models.QuerySet):
+    def _assert_editable(self, examination_ids=None):
+        ids = examination_ids
+        if ids is None:
+            ids = self.values_list("examination_id", flat=True)
+        if ClinicalExamination.objects.filter(
+            pk__in=ids, status=ClinicalExamination.Status.FINALIZED
+        ).exists():
+            raise ValidationError("Clinical records belonging to a finalized examination cannot be modified.")
+
+    def update(self, **kwargs):
+        self._assert_editable()
+        return super().update(**kwargs)
+
+    def delete(self):
+        self._assert_editable()
+        return super().delete()
+
+    def bulk_create(self, objs, **kwargs):
+        objs = list(objs)
+        self._assert_editable({obj.examination_id for obj in objs if obj.examination_id})
+        return super().bulk_create(objs, **kwargs)
+
+    def bulk_update(self, objs, fields, **kwargs):
+        objs = list(objs)
+        self._assert_editable({obj.examination_id for obj in objs if obj.examination_id})
+        return super().bulk_update(objs, fields, **kwargs)
+
+
 class FinalizedExaminationProtectedModel(models.Model):
     """Prevent child clinical records being changed after examination finalization."""
 
     class Meta:
         abstract = True
+
+    objects = models.Manager.from_queryset(FinalizedExaminationProtectedQuerySet)()
 
     def _ensure_examination_editable(self):
         if self.examination_id and ClinicalExamination.objects.filter(
@@ -47,13 +78,40 @@ class FinalizedExaminationProtectedModel(models.Model):
             raise ValidationError("Clinical records belonging to a finalized examination cannot be modified.")
 
     def save(self, *args, **kwargs):
-        self._ensure_examination_editable()
-        self.full_clean()
-        return super().save(*args, **kwargs)
+        with transaction.atomic():
+            self._ensure_examination_editable(lock=True)
+            self.full_clean()
+            return super().save(*args, **kwargs)
 
     def delete(self, *args, **kwargs):
-        self._ensure_examination_editable()
-        return super().delete(*args, **kwargs)
+        with transaction.atomic():
+            self._ensure_examination_editable(lock=True)
+            return super().delete(*args, **kwargs)
+
+    def _ensure_examination_editable(self, lock=False):
+        if not self.examination_id:
+            return
+        parents = ClinicalExamination.objects
+        if lock:
+            parents = parents.select_for_update()
+        if parents.filter(pk=self.examination_id, status=ClinicalExamination.Status.FINALIZED).exists():
+            raise ValidationError("Clinical records belonging to a finalized examination cannot be modified.")
+
+
+class ClinicalExaminationQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise ValidationError("Clinical examinations must be changed through validated instance workflows.")
+
+    def bulk_update(self, objs, fields, **kwargs):
+        raise ValidationError("Clinical examinations must be changed through validated instance workflows.")
+
+    def bulk_create(self, objs, **kwargs):
+        raise ValidationError("Clinical examinations must be created through validated instance workflows.")
+
+    def delete(self):
+        if self.filter(status=ClinicalExamination.Status.FINALIZED).exists():
+            raise ValidationError("Finalized examinations cannot be deleted.")
+        return super().delete()
 
 
 class ClinicalExamination(models.Model):
@@ -123,7 +181,11 @@ class ClinicalExamination(models.Model):
             ("finalize_examination", "Can finalize clinical examinations"),
             ("amend_finalized_examination", "Can amend finalized clinical examinations"),
             ("record_preconsult_observations", "Can record limited pre-consultation observations"),
+            ("release_patient_summary", "Can approve patient-facing examination summaries"),
+            ("view_patient_summary", "Can view approved patient-facing examination summaries"),
         ]
+
+    objects = models.Manager.from_queryset(ClinicalExaminationQuerySet)()
 
     def __str__(self):
         return f"{self.visit.visit_number} · {self.patient.full_name}"
@@ -145,12 +207,18 @@ class ClinicalExamination(models.Model):
             raise ValidationError(errors)
 
     def save(self, *args, **kwargs):
-        if self.pk:
-            existing_status = type(self).objects.filter(pk=self.pk).values_list("status", flat=True).first()
-            if existing_status == self.Status.FINALIZED and not getattr(self, "_allow_finalized_amendment", False):
-                raise ValidationError("Finalized examinations cannot be modified through standard workflows.")
-        self.full_clean()
-        return super().save(*args, **kwargs)
+        with transaction.atomic():
+            if self.pk:
+                existing = type(self).objects.select_for_update().filter(pk=self.pk).values_list("status", flat=True).first()
+                if existing == self.Status.FINALIZED and not getattr(self, "_allow_finalized_amendment", False):
+                    raise ValidationError("Finalized examinations cannot be modified through standard workflows.")
+            self.full_clean()
+            return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        if self.status == self.Status.FINALIZED:
+            raise ValidationError("Finalized examinations cannot be deleted.")
+        return super().delete(*args, **kwargs)
 
 
 class VisualAcuity(FinalizedExaminationProtectedModel):
@@ -326,7 +394,32 @@ class ExaminationDiagnosis(FinalizedExaminationProtectedModel):
             raise ValidationError({"diagnosis": "Select an active diagnosis."})
 
 
-class EyeglassPrescriptionQuerySet(models.QuerySet):
+class EyeglassPrescriptionQuerySet(FinalizedExaminationProtectedQuerySet):
+    def _assert_mutable(self):
+        super()._assert_editable()
+        if self.filter(status__in=[
+            EyeglassPrescription.Status.ACTIVE,
+            EyeglassPrescription.Status.EXPIRED,
+            EyeglassPrescription.Status.SUPERSEDED,
+            EyeglassPrescription.Status.CANCELLED,
+        ]).exists():
+            raise ValidationError("Issued prescriptions cannot be changed through bulk operations.")
+
+    def update(self, **kwargs):
+        self._assert_mutable()
+        return super().update(**kwargs)
+
+    def delete(self):
+        self._assert_mutable()
+        return super().delete()
+
+    def bulk_create(self, objs, **kwargs):
+        raise ValidationError("Prescriptions must be created through validated instance workflows.")
+
+    def bulk_update(self, objs, fields, **kwargs):
+        self._assert_mutable()
+        return super().bulk_update(objs, fields, **kwargs)
+
     def active(self, on_date=None):
         day = on_date or timezone.localdate()
         return self.filter(status=EyeglassPrescription.Status.ACTIVE, issue_date__lte=day, valid_until__gte=day)
@@ -437,6 +530,16 @@ class EyeglassPrescription(FinalizedExaminationProtectedModel):
                 return super().save(*args, **kwargs)
         return super().save(*args, **kwargs)
 
+    def _ensure_examination_editable(self, lock=False):
+        if getattr(self, "_allow_issue_after_finalization", False):
+            return
+        return super()._ensure_examination_editable(lock=lock)
+
+    def delete(self, *args, **kwargs):
+        if self.status != self.Status.DRAFT:
+            raise ValidationError("Issued prescriptions cannot be deleted.")
+        return super().delete(*args, **kwargs)
+
     @property
     def lifecycle_status(self):
         if self.status == self.Status.ACTIVE and self.valid_until and self.valid_until < timezone.localdate():
@@ -512,3 +615,98 @@ class FollowUpRecommendation(FinalizedExaminationProtectedModel):
         if self.due_date == timezone.localdate():
             return "Due today"
         return "Upcoming"
+
+
+class AppendOnlyQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise ValidationError("This clinical record is append-only.")
+
+    def delete(self):
+        raise ValidationError("This clinical record is append-only.")
+
+    def bulk_update(self, objs, fields, **kwargs):
+        raise ValidationError("This clinical record is append-only.")
+
+    def bulk_create(self, objs, **kwargs):
+        raise ValidationError("This clinical record must be created through its validated workflow.")
+
+
+class ClinicalAmendment(models.Model):
+    """Attributed reason for reopening a finalized examination for correction."""
+
+    examination = models.ForeignKey(ClinicalExamination, on_delete=models.PROTECT, related_name="amendment_events")
+    amended_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="clinical_amendments")
+    reason = models.TextField()
+    amended_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    objects = models.Manager.from_queryset(AppendOnlyQuerySet)()
+
+    class Meta:
+        ordering = ["-amended_at", "-pk"]
+
+    def clean(self):
+        if not self.reason.strip():
+            raise ValidationError({"reason": "An amendment reason is required."})
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            raise ValidationError("Clinical amendment records cannot be edited.")
+        self.full_clean()
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Clinical amendment records cannot be deleted.")
+
+
+class EyeglassPrescriptionIssue(models.Model):
+    """Immutable, print-ready snapshot for one issued prescription version."""
+
+    prescription = models.ForeignKey(EyeglassPrescription, on_delete=models.PROTECT, related_name="issues")
+    amendment = models.ForeignKey(ClinicalAmendment, on_delete=models.PROTECT, null=True, blank=True, related_name="prescription_issues")
+    version = models.PositiveSmallIntegerField()
+    snapshot = models.JSONField()
+    issued_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="prescription_issues")
+    issued_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    objects = models.Manager.from_queryset(AppendOnlyQuerySet)()
+
+    class Meta:
+        ordering = ["-version"]
+        constraints = [models.UniqueConstraint(fields=["prescription", "version"], name="clinical_unique_rx_issue_version")]
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            raise ValidationError("Issued prescription versions cannot be edited.")
+        self.full_clean()
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Issued prescription versions cannot be deleted.")
+
+
+class PatientExaminationSummary(models.Model):
+    """Versioned, clinician-approved subset of results suitable to show a patient."""
+
+    examination = models.ForeignKey(ClinicalExamination, on_delete=models.PROTECT, related_name="patient_summaries")
+    version = models.PositiveSmallIntegerField()
+    patient_name = models.CharField(max_length=180)
+    patient_number = models.CharField(max_length=24)
+    results = models.JSONField(default=dict)
+    patient_message = models.TextField(blank=True)
+    released_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="released_patient_summaries")
+    released_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    objects = models.Manager.from_queryset(AppendOnlyQuerySet)()
+
+    class Meta:
+        ordering = ["-version"]
+        constraints = [models.UniqueConstraint(fields=["examination", "version"], name="clinical_unique_summary_version")]
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            raise ValidationError("Released patient summaries cannot be edited.")
+        self.full_clean()
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Released patient summaries cannot be deleted.")

@@ -5,6 +5,7 @@ from django.contrib.auth.decorators import login_required
 from django.db.models import Count, Q
 from django.db.models.functions import TruncDate, TruncMonth
 from django.shortcuts import render
+from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import StaffRole
@@ -92,6 +93,25 @@ def dashboard(request):
         visit.duration_label = _duration_label(now - timezone.localtime(anchor))
         visit.wait_is_long = visit.status == Visit.Status.WAITING and now - timezone.localtime(visit.checked_in_at) >= timedelta(minutes=30)
 
+    if is_practitioner:
+        active_visit = next((visit for visit in waiting_queue if visit.status == Visit.Status.IN_CONSULTATION), None)
+        if active_visit:
+            next_action = {"label": "Continue your consultation", "url": reverse("clinical:consultation", kwargs={"visit_pk": active_visit.pk})}
+        elif any(visit.status == Visit.Status.WAITING for visit in waiting_queue):
+            next_action = {"label": "Open the next patient in the queue", "url": reverse("visits:queue")}
+        else:
+            next_action = {"label": "Review today's clinical list", "url": reverse("clinical:consultation_list")}
+    elif role == StaffRole.RECEPTIONIST:
+        next_action = {"label": "Check in today's scheduled patients", "url": f"{reverse('appointment:list')}?date={today.isoformat()}"} if appointment_counts["remaining"] else {"label": "Review the waiting queue", "url": reverse("visits:queue")}
+    elif role == StaffRole.OPTICIAN and request.user.has_perm("optical.view_opticalorder"):
+        next_action = {"label": "Review optical orders", "url": reverse("optical:dashboard")}
+    elif can_view_appointments:
+        next_action = {"label": "Review today's appointments", "url": f"{reverse('appointment:list')}?date={today.isoformat()}"}
+    elif can_view_patients:
+        next_action = {"label": "Open the patient directory", "url": reverse("patients:list")}
+    else:
+        next_action = {"label": "Review your staff profile", "url": reverse("accounts:profile")}
+
     days = [range_start + timedelta(days=i) for i in range((today - range_start).days + 1)]
     appointment_trend_scope, visit_trend_scope = Appointment.objects.all(), Visit.objects.filter(status=Visit.Status.COMPLETED)
     if is_practitioner:
@@ -146,4 +166,5 @@ def dashboard(request):
         "can_view_visits": can_view_visits, "can_view_clinical": can_view_clinical,
         "can_view_prescriptions": can_view_prescriptions, "is_practitioner": is_practitioner,
         "is_receptionist": role == StaffRole.RECEPTIONIST, "is_accountant": role == StaffRole.ACCOUNTANT,
+        "next_action": next_action,
     })

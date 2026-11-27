@@ -6,6 +6,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 
 from clinic.auth import clinic_permission_required
 from clinic.services import log_event
+from dashboard.modal import form_saved_response, render_dashboard_form
 
 from .forms import CustomAuthenticationForm, StaffUserCreationForm
 from .models import CustomUser
@@ -42,5 +43,5 @@ def staff_create(request):
         user = form.save()
         log_event(actor=request.user, action="staff.created", resource=user, metadata={"role": user.role})
         messages.success(request, "Staff account created successfully.")
-        return redirect("accounts:staff_list")
-    return render(request, "shared/form.html", {"form": form, "page_title": "Add staff member", "submit_label": "Create account"})
+        return form_saved_response(request, "accounts:staff_list")
+    return render_dashboard_form(request, "shared/form.html", {"form": form, "page_title": "Add staff member", "submit_label": "Create account"})

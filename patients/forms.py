@@ -1,5 +1,8 @@
+from uuid import uuid4
+
 from django import forms
 from django.db.models import Q
+from django.urls import reverse
 
 from accounts.forms import StyledFormMixin
 from clinic.services import normalise_ghana_phone
@@ -9,10 +12,21 @@ from .models import Patient, PatientMedicalHistory
 
 class PatientForm(StyledFormMixin, forms.ModelForm):
     confirm_duplicate = forms.BooleanField(required=False, widget=forms.HiddenInput())
+    registration_key = forms.UUIDField(required=False, widget=forms.HiddenInput())
+    sms_opt_in = forms.BooleanField(
+        required=False,
+        label="Patient agrees to receive SMS messages",
+        help_text="A registration welcome is queued only when the patient agrees.",
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not self.is_bound and not self.instance.pk:
+            self.initial.setdefault("registration_key", uuid4())
 
     class Meta:
         model = Patient
-        fields = ("first_name", "middle_name", "last_name", "date_of_birth", "gender", "phone", "alternative_phone", "email", "national_id", "occupation", "photograph", "address", "city", "region", "emergency_contact_name", "emergency_contact_relationship", "emergency_contact_phone")
+        fields = ("first_name", "middle_name", "last_name", "date_of_birth", "gender", "phone", "alternative_phone", "email", "sms_opt_in", "national_id", "occupation", "photograph", "address", "city", "region", "emergency_contact_name", "emergency_contact_relationship", "emergency_contact_phone")
         widgets = {"date_of_birth": forms.DateInput(attrs={"type": "date"})}
 
     def clean(self):
@@ -40,3 +54,26 @@ class PatientMedicalHistoryForm(StyledFormMixin, forms.ModelForm):
         model = PatientMedicalHistory
         exclude = ("patient",)
         widgets = {field: forms.Textarea(attrs={"rows": 2}) for field in ("allergies", "existing_conditions", "current_medications", "previous_eye_surgery", "family_eye_disease_history", "other_notes")}
+
+
+class PatientSelectionMixin:
+    """Use one selected patient ID plus an accessible remote-search input."""
+
+    def setup_patient_selection(self):
+        lookup_widget = self.fields["patient_search"].widget
+        lookup_widget.attrs.update({
+            "hx-get": reverse("patients:lookup"),
+            "hx-trigger": "input changed delay:300ms, search",
+            "hx-target": "#patient-search-results",
+            "hx-swap": "innerHTML",
+            "aria-controls": "patient-search-results",
+        })
+        self.fields["patient"].queryset = Patient.objects.filter(is_active=True)
+        self.fields["patient"].widget = forms.HiddenInput()
+        raw_patient_id = self.data.get(self.add_prefix("patient")) if self.is_bound else self.initial.get("patient")
+        selected = Patient.objects.filter(pk=raw_patient_id, is_active=True).first() if raw_patient_id else None
+        self.selected_patient = selected
+        if selected and not self.is_bound:
+            self.initial["patient_search"] = f"{selected.full_name} · {selected.patient_number}"
+        elif not self.is_bound:
+            self.initial["patient_search"] = ""

@@ -1,6 +1,8 @@
 from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
+from django.test import override_settings
+from unittest.mock import patch
 
 from accounts.models import StaffRole
 
@@ -21,9 +23,12 @@ class ClinicConfigurationTests(ClinicTestCase):
     def test_ghana_phone_normalisation(self):
         self.assertEqual(normalise_ghana_phone("024 555 4321"), "+233245554321")
 
-    def test_sms_fails_closed_without_provider_credentials(self):
+    @override_settings(ARKESEL_API_KEY="", ARKESSEL_API_KEY="", SMS_PROVIDER="arkesel")
+    @patch("clinic.services.requests.post")
+    def test_sms_fails_closed_without_provider_credentials(self, post):
         result = send_sms(recipient="0245554321", message="Appointment reminder")
-        self.assertFalse(result.successful)
+        self.assertEqual(result.outcome, "retryable")
+        post.assert_not_called()
 
     def test_audit_log_redacts_sensitive_metadata(self):
         event = log_event(actor=self.receptionist, action="staff.updated", resource=self.clinician, metadata={"role": "optometrist", "password": "never-store-this", "api_key": "secret"})

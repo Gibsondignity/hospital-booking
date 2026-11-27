@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Examination summary · {{ summary.patient_number }}</title>
+  <style>
+    @page { size: A4; margin: 15mm; }
+    * { box-sizing: border-box; }
+    body { max-width: 180mm; margin: 0 auto; padding: 16px; color: #173449; font: 13px/1.5 Arial, sans-serif; overflow-wrap: anywhere; }
+    header { text-align: center; border-bottom: 3px solid #087e84; padding-bottom: 12px; }
+    h1 { margin: 0 0 4px; font-size: 20px; }
+    h2 { color: #123b55; font-size: 15px; margin: 18px 0 7px; }
+    .patient { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 14px 0; }
+    .patient div { border: 1px solid #d5e0e6; padding: 8px; }
+    .patient strong { display: block; color: #526674; font-size: 10px; text-transform: uppercase; }
+    table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    th, td { border: 1px solid #aab9c3; padding: 7px; text-align: left; overflow-wrap: anywhere; }
+    th { background: #eaf3f5; }
+    .message { margin: 16px 0; padding: 12px; border-left: 3px solid #087e84; background: #f4f8fa; white-space: pre-wrap; }
+    .signature { margin-top: 36px; padding-top: 8px; border-top: 1px solid #233d4c; width: 55%; }
+    .controls { margin: 18px 0; text-align: center; }
+    button { border: 0; border-radius: 5px; padding: 9px 14px; background: #087e84; color: #fff; font: inherit; }
+    @media print { body { max-width: none; padding: 0; } .controls { display: none !important; } th { print-color-adjust: exact; -webkit-print-color-adjust: exact; } tr { page-break-inside: avoid; } }
+    @media screen and (max-width: 540px) { .patient { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>{{ clinic.name|default:"Eye Clinic" }}</h1>
+    <div>{{ clinic.address }}{% if clinic.city %}, {{ clinic.city }}{% endif %}{% if clinic.region %}, {{ clinic.region }}{% endif %}</div>
+    <div>{% if clinic.phone %}Tel: {{ clinic.phone }}{% endif %}{% if clinic.email %} · {{ clinic.email }}{% endif %}</div>
+    <h2>Examination summary</h2>
+  </header>
+  <section class="patient">
+    <div><strong>Patient</strong>{{ summary.patient_name }}</div>
+    <div><strong>Patient number</strong>{{ summary.patient_number }}</div>
+    <div><strong>Examination date</strong>{{ examination.examined_at|date:"d M Y" }}</div>
+    <div><strong>Clinician</strong>{{ examination.practitioner.get_full_name|default:examination.practitioner.username }}</div>
+  </section>
+  {% for section in summary.results %}
+    <section>
+      <h2>{{ section.title }}</h2>
+      {% if section.rows %}<table><thead><tr><th>Test / result</th><th>OD · Right eye / result</th><th>OS · Left eye / result</th></tr></thead><tbody>
+        {% for row in section.rows %}<tr><td>{{ row.label }}</td><td>{{ row.right|default:"—" }}</td><td>{{ row.left|default:"—" }}</td></tr>{% endfor %}
+      </tbody></table>{% endif %}
+      {% if section.items %}<ul>{% for item in section.items %}<li>{{ item }}</li>{% endfor %}</ul>{% endif %}
+    </section>
+  {% empty %}<p>No test results were selected for release.</p>{% endfor %}
+  {% if summary.patient_message %}<div class="message"><strong>For you</strong><br>{{ summary.patient_message }}</div>{% endif %}
+  <div class="signature"><strong>Approved by</strong><br>{{ summary.released_by.get_full_name|default:summary.released_by.username }} · {{ summary.released_at|date:"d M Y" }}</div>
+  <div class="controls"><button type="button" onclick="window.print()">Print or save as PDF</button></div>
+</body>
+</html>

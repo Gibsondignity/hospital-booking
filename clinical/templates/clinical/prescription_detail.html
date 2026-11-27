@@ -1,12 +1,30 @@
-{% extends "dashboard/base.html" %}{% load static %}
+{% extends "dashboard/base.html" %}{% load static clinical_values %}
 {% block extra_head %}<link rel="stylesheet" href="{% static 'clinical/clinical.css' %}">{% endblock %}
 {% block page_title %}Prescription · {{ prescription.prescription_number }}{% endblock %}
-{% block page_subtitle %}<p class="topbar-subtitle">Finalized optical values and production handoff.</p>{% endblock %}
+{% block page_subtitle %}<p class="topbar-subtitle">{{ prescription.patient.patient_number }} · {{ prescription.get_prescription_type_display }}</p>{% endblock %}
 {% block content %}
 <section class="panel prescription-record">
-  <header class="record-heading"><div><h2>{{ prescription.patient.full_name }}</h2><p>{{ prescription.patient.patient_number }} · {{ prescription.get_prescription_type_display }}</p></div><div class="table-actions"><span class="badge {{ prescription.lifecycle_status }}">{{ prescription.lifecycle_status_label }}</span><a class="btn" href="{% url 'clinical:prescription_print' prescription.pk %}">Print</a>{% with order=prescription.optical_orders.first %}{% if order %}<a class="btn btn-primary" href="{% url 'optical:order_detail' order.pk %}">Open {{ order.order_number }}</a>{% elif perms.optical.add_opticalorder and prescription.status == 'active' %}<a class="btn btn-primary" href="{% url 'optical:order_create' prescription.pk %}">Create optical order</a>{% endif %}{% endwith %}</div></header>
-  <dl class="record-meta"><div><dt>Issued</dt><dd>{{ prescription.issue_date|date:"d M Y" }}</dd></div><div><dt>Valid until</dt><dd>{{ prescription.valid_until|date:"d M Y" }}</dd></div><div><dt>Prescriber</dt><dd>{{ prescription.prescriber.get_full_name|default:prescription.prescriber.username }}</dd></div><div><dt>Visit</dt><dd>{{ prescription.visit.visit_number }}</dd></div></dl>
-  <div class="table-wrap"><table class="eye-table rx-readout"><thead><tr><th>Measure</th><th>OD · Right</th><th>OS · Left</th></tr></thead><tbody><tr><td>Sphere</td><td>{{ prescription.od_sphere|default:"—" }}</td><td>{{ prescription.os_sphere|default:"—" }}</td></tr><tr><td>Cylinder</td><td>{{ prescription.od_cylinder|default:"—" }}</td><td>{{ prescription.os_cylinder|default:"—" }}</td></tr><tr><td>Axis</td><td>{{ prescription.od_axis|default:"—" }}</td><td>{{ prescription.os_axis|default:"—" }}</td></tr><tr><td>Add</td><td>{{ prescription.od_add|default:"—" }}</td><td>{{ prescription.os_add|default:"—" }}</td></tr><tr><td>Prism / base</td><td>{{ prescription.od_prism|default:"—" }} / {{ prescription.od_base|default:"—" }}</td><td>{{ prescription.os_prism|default:"—" }} / {{ prescription.os_base|default:"—" }}</td></tr><tr><td>Monocular PD</td><td>{{ prescription.od_monocular_pd|default:"—" }} mm</td><td>{{ prescription.os_monocular_pd|default:"—" }} mm</td></tr><tr><td>Binocular PD</td><td colspan="2">{{ prescription.binocular_pd|default:"—" }} mm</td></tr></tbody></table></div>
-  {% if prescription.notes %}<div class="rx-notes"><strong>Prescription notes</strong><p>{{ prescription.notes }}</p></div>{% endif %}
+  {% if issue %}
+  {% with data=issue.snapshot values=issue.snapshot.values %}
+  <header class="record-heading"><div><h2>{{ data.patient_name }}</h2><p>{{ data.patient_number }} · Issued version {{ issue.version }}</p></div><div class="table-actions"><a class="btn btn-primary" href="{% url 'clinical:prescription_print' prescription.pk %}?version={{ issue.version }}" target="_blank">Open authorised copy</a></div></header>
+  <dl class="record-meta"><div><dt>Issued</dt><dd>{{ data.issue_date }}</dd></div><div><dt>Valid until</dt><dd>{{ data.valid_until|default:"Not specified" }}</dd></div><div><dt>Prescriber</dt><dd>{{ data.prescriber_name }}</dd></div><div><dt>Prescription</dt><dd>{{ data.prescription_number }} · Version {{ issue.version }}</dd></div></dl>
+  <div class="table-wrap"><table class="eye-table rx-readout"><thead><tr><th>Measure</th><th>OD · Right</th><th>OS · Left</th></tr></thead><tbody>
+    <tr><td>Sphere</td><td>{{ values.od_sphere|signed_diopter }}</td><td>{{ values.os_sphere|signed_diopter }}</td></tr>
+    <tr><td>Cylinder</td><td>{{ values.od_cylinder|signed_diopter }}</td><td>{{ values.os_cylinder|signed_diopter }}</td></tr>
+    <tr><td>Axis</td><td>{{ values.od_axis|axis_value }}</td><td>{{ values.os_axis|axis_value }}</td></tr>
+    <tr><td>Add</td><td>{{ values.od_add|signed_diopter }}</td><td>{{ values.os_add|signed_diopter }}</td></tr>
+    <tr><td>Prism</td><td>{{ values.od_prism|signed_prism }}</td><td>{{ values.os_prism|signed_prism }}</td></tr>
+    <tr><td>Prism base</td><td>{{ values.od_base|default:"—" }}</td><td>{{ values.os_base|default:"—" }}</td></tr>
+    <tr><td>Binocular PD</td><td colspan="2">{{ values.binocular_pd|pd_value }}</td></tr>
+    <tr><td>Monocular PD</td><td>{{ values.od_monocular_pd|pd_value }}</td><td>{{ values.os_monocular_pd|pd_value }}</td></tr>
+  </tbody></table></div>
+  {% if issue.amendment %}<p class="muted">Corrected {{ issue.amendment.amended_at|date:"d M Y H:i" }} by {{ issue.amendment.amended_by.get_full_name|default:issue.amendment.amended_by.username }}. Reason: {{ issue.amendment.reason }}</p>{% endif %}
+  {% endwith %}
+  {% else %}
+  <header class="record-heading"><div><h2>{{ prescription.patient.full_name }}</h2><p>{{ prescription.patient.patient_number }} · {{ prescription.get_prescription_type_display }}</p></div><span class="badge">Draft · not issued</span></header>
+  <p>This prescription has not been issued. It is visible only to its authorized clinical team.</p>
+  <dl class="record-meta"><div><dt>Prescription</dt><dd>{{ prescription.prescription_number }}</dd></div><div><dt>Prescriber</dt><dd>{{ prescription.prescriber.get_full_name|default:prescription.prescriber.username }}</dd></div></dl>
+  {% endif %}
+  {% with order=prescription.optical_orders.first %}{% if order %}<a class="btn" href="{% url 'optical:order_detail' order.pk %}">Open {{ order.order_number }}</a>{% elif not issue and perms.optical.add_opticalorder and prescription.status == 'active' %}<a class="btn btn-primary" href="{% url 'optical:order_create' prescription.pk %}">Create optical order</a>{% endif %}{% endwith %}
 </section>
 {% endblock %}

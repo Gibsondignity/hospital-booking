@@ -132,3 +132,26 @@ class DiagnosisForm(StyledFormMixin, forms.Form):
         if bool(cleaned.get("diagnosis")) == bool(cleaned.get("custom_name", "").strip()):
             raise forms.ValidationError("Select a catalogue diagnosis or enter one custom diagnosis.")
         return cleaned
+
+
+class ExaminationAmendmentForm(StyledFormMixin, forms.Form):
+    reason = forms.CharField(
+        label="Correction reason",
+        min_length=5,
+        max_length=1000,
+        widget=forms.Textarea(attrs={"rows": 3}),
+    )
+
+
+class PatientSummaryReleaseForm(StyledFormMixin, forms.Form):
+    include_visual_acuity = forms.BooleanField(required=False, label="Visual acuity")
+    include_final_refraction = forms.BooleanField(required=False, label="Final refraction")
+    include_measurements = forms.BooleanField(required=False, label="Measurements")
+    include_eye_findings = forms.BooleanField(required=False, label="Eye findings")
+    include_diagnoses = forms.BooleanField(required=False, label="Diagnoses")
+    patient_message = forms.CharField(
+        required=False,
+        max_length=1000,
+        label="Message for the patient",
+        widget=forms.Textarea(attrs={"rows": 3, "placeholder": "Optional explanation written for the patient."}),
+    )

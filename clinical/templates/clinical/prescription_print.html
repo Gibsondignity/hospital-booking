@@ -1,98 +1,95 @@
-{% load static %}
+{% load clinical_values %}
 <!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Prescription · {{ prescription.prescription_number }}</title>
-  <link rel="icon" href="data:,">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Prescription {{ snapshot.prescription_number }} · Version {{ issue.version }}</title>
   <style>
-    @page { size: A4; margin: 20mm; }
+    @page { size: A4; margin: 12mm; }
     * { box-sizing: border-box; }
-    body { font: 13px/1.5 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; color: #1a1a1a; max-width: 800px; margin: 0 auto; padding: 20px; }
-    .brand { text-align: center; margin-bottom: 24px; }
-    .brand img { max-height: 60px; }
-    .brand h1 { margin: 8px 0 4px; font-size: 20px; }
-    .brand p { margin: 0; color: #555; font-size: 12px; }
-    .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 24px; margin-bottom: 20px; padding-bottom: 16px; border-bottom: 2px solid #eee; }
-    .meta div { font-size: 13px; }
-    .meta strong { display: block; font-size: 11px; color: #666; text-transform: uppercase; letter-spacing: .04em; }
-    h2 { font-size: 16px; margin: 20px 0 8px; padding-bottom: 4px; border-bottom: 1px solid #ddd; }
-    table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
-    th, td { padding: 8px 10px; border: 1px solid #ddd; text-align: left; font-size: 13px; }
-    th { background: #f5f5f5; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
-    .signature { margin-top: 40px; display: grid; grid-template-columns: 1fr 1fr; gap: 40px; }
-    .signature div { border-top: 1px solid #333; padding-top: 8px; font-size: 12px; }
-    .no-print { display: block; }
+    html, body { margin: 0; padding: 0; }
+    body { color: #152c3d; font: 12px/1.45 Arial, Helvetica, sans-serif; }
+    .sheet { width: 100%; max-width: 186mm; margin: 0 auto; overflow-wrap: anywhere; }
+    .brand { display: flex; align-items: center; justify-content: center; gap: 12px; text-align: center; padding-bottom: 14px; border-bottom: 3px solid #087e84; }
+    .brand img { max-width: 28mm; max-height: 22mm; object-fit: contain; }
+    .brand h1 { margin: 0 0 3px; color: #123b55; font-size: 20px; }
+    .brand p { margin: 1px 0; color: #455764; font-size: 11px; }
+    h2 { margin: 19px 0 8px; color: #123b55; font-size: 15px; }
+    .title { margin: 16px 0 10px; text-align: center; font-size: 19px; letter-spacing: .08em; }
+    .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 7px 18px; margin-top: 16px; }
+    .meta > div { min-width: 0; padding: 7px 9px; border: 1px solid #d5e0e6; border-radius: 4px; }
+    .meta strong { display: block; margin-bottom: 2px; color: #526674; font-size: 9px; letter-spacing: .08em; text-transform: uppercase; }
+    .patient { font-size: 14px; font-weight: 700; }
+    table { width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 10px; }
+    th, td { border: 1px solid #aab9c3; padding: 8px 9px; text-align: left; overflow-wrap: anywhere; }
+    th { background: #eaf3f5; color: #123b55; font-size: 10px; text-transform: uppercase; }
+    th:first-child, td:first-child { width: 35%; }
+    td { font-size: 12px; }
+    .directions { min-height: 38px; margin-top: 14px; padding: 9px; border: 1px solid #d5e0e6; }
+    .signatures { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; margin-top: 40px; page-break-inside: avoid; }
+    .signature { min-height: 64px; padding-top: 7px; border-top: 1px solid #253e4d; }
+    .signature strong { display: block; }
+    .amendment { margin-top: 12px; color: #455764; font-size: 10px; }
+    .controls { display: flex; justify-content: center; gap: 8px; margin: 18px auto; }
+    .controls button, .controls a { border: 0; border-radius: 5px; padding: 9px 14px; background: #087e84; color: white; font: inherit; text-decoration: none; cursor: pointer; }
     @media print {
-      body { padding: 0; }
-      .no-print { display: none !important; }
-      .signature { page-break-inside: avoid; }
+      .controls { display: none !important; }
+      .sheet { max-width: none; }
+      th { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+      tr, .meta > div, .brand, .signatures { page-break-inside: avoid; }
+    }
+    @media screen and (max-width: 600px) {
+      .sheet { padding: 14px; }
+      .meta { grid-template-columns: 1fr; }
+      .brand { align-items: flex-start; }
+      th, td { padding: 6px 5px; }
     }
   </style>
 </head>
 <body>
-  <div class="brand">
-    {% if clinic.logo %}
-    <img src="{{ clinic.logo.url }}" alt="{{ clinic.name }}">
-    {% endif %}
-    <h1>{{ clinic.name|default:"Eye Clinic" }}</h1>
-    <p>{{ clinic.address|default:"" }}{% if clinic.city %}, {{ clinic.city }}{% endif %}{% if clinic.region %}, {{ clinic.region }}{% endif %}</p>
-    <p>{% if clinic.phone %}Tel: {{ clinic.phone }} · {% endif %}{% if clinic.email %}{{ clinic.email }}{% endif %}</p>
-  </div>
+  <main class="sheet">
+    <header class="brand">
+      {% if snapshot.clinic.logo_url %}<img src="{{ snapshot.clinic.logo_url }}" alt="">{% endif %}
+      <div>
+        <h1>{{ snapshot.clinic.name|default:"Eye Clinic" }}</h1>
+        <p>{{ snapshot.clinic.address }}{% if snapshot.clinic.city %}, {{ snapshot.clinic.city }}{% endif %}{% if snapshot.clinic.region %}, {{ snapshot.clinic.region }}{% endif %}</p>
+        <p>{% if snapshot.clinic.phone %}Tel: {{ snapshot.clinic.phone }}{% endif %}{% if snapshot.clinic.email %} · {{ snapshot.clinic.email }}{% endif %}</p>
+      </div>
+    </header>
 
-  <div class="meta">
-    <div><strong>Patient</strong>{{ patient.full_name }} ({{ patient.patient_number }})</div>
-    <div><strong>Prescription date</strong>{{ prescription.issue_date|date:"d M Y" }}</div>
-    <div><strong>Type</strong>{{ prescription.get_prescription_type_display }}</div>
-    <div><strong>Expires</strong>{{ prescription.valid_until|date:"d M Y" }}</div>
-    <div><strong>Prescription</strong>{{ prescription.prescription_number }}</div>
-    <div><strong>Status</strong>{{ prescription.lifecycle_status_label }}</div>
-  </div>
+    <h2 class="title">EYEGLASS PRESCRIPTION</h2>
+    <section class="meta" aria-label="Prescription details">
+      <div><strong>Patient</strong><span class="patient">{{ snapshot.patient_name }}</span></div>
+      <div><strong>Patient number</strong>{{ snapshot.patient_number }}</div>
+      <div><strong>Prescription number</strong>{{ snapshot.prescription_number }} · Version {{ issue.version }}</div>
+      <div><strong>Prescription type</strong>{{ snapshot.prescription_type }}</div>
+      <div><strong>Issue date</strong>{{ snapshot.issue_date }}</div>
+      <div><strong>Valid until</strong>{{ snapshot.valid_until|default:"Not specified" }}</div>
+    </section>
 
-  <h2>Prescription</h2>
-  <table>
-    <thead>
-      <tr><th></th><th>OD · Right eye</th><th>OS · Left eye</th></tr>
-    </thead>
-    <tbody>
-      <tr><td>Sphere</td><td>{{ prescription.od_sphere|default:"—" }}</td><td>{{ prescription.os_sphere|default:"—" }}</td></tr>
-      <tr><td>Cylinder</td><td>{{ prescription.od_cylinder|default:"—" }}</td><td>{{ prescription.os_cylinder|default:"—" }}</td></tr>
-      <tr><td>Axis</td><td>{% if prescription.od_axis %}{{ prescription.od_axis }}°{% else %}—{% endif %}</td><td>{% if prescription.os_axis %}{{ prescription.os_axis }}°{% else %}—{% endif %}</td></tr>
-      <tr><td>Add</td><td>{{ prescription.od_add|default:"—" }}</td><td>{{ prescription.os_add|default:"—" }}</td></tr>
-      <tr><td>Prism</td><td>{{ prescription.od_prism|default:"—" }}</td><td>{{ prescription.os_prism|default:"—" }}</td></tr>
-      <tr><td>Base</td><td>{{ prescription.od_base|default:"—" }}</td><td>{{ prescription.os_base|default:"—" }}</td></tr>
-      <tr><td>PD</td><td colspan="2">{{ prescription.binocular_pd|default:"—" }} mm</td></tr>
-      <tr><td>Monocular PD</td><td>{{ prescription.od_monocular_pd|default:"—" }} mm</td><td>{{ prescription.os_monocular_pd|default:"—" }} mm</td></tr>
-    </tbody>
-  </table>
+    <h2>Optical values</h2>
+    <table aria-label="Right and left eye prescription values">
+      <thead><tr><th>Measure</th><th>OD · Right eye</th><th>OS · Left eye</th></tr></thead>
+      <tbody>
+        <tr><td>Sphere</td><td>{{ snapshot.values.od_sphere|signed_diopter }}</td><td>{{ snapshot.values.os_sphere|signed_diopter }}</td></tr>
+        <tr><td>Cylinder</td><td>{{ snapshot.values.od_cylinder|signed_diopter }}</td><td>{{ snapshot.values.os_cylinder|signed_diopter }}</td></tr>
+        <tr><td>Axis</td><td>{{ snapshot.values.od_axis|axis_value }}</td><td>{{ snapshot.values.os_axis|axis_value }}</td></tr>
+        <tr><td>Addition</td><td>{{ snapshot.values.od_add|signed_diopter }}</td><td>{{ snapshot.values.os_add|signed_diopter }}</td></tr>
+        <tr><td>Prism</td><td>{{ snapshot.values.od_prism|signed_prism }}</td><td>{{ snapshot.values.os_prism|signed_prism }}</td></tr>
+        <tr><td>Prism base</td><td>{{ snapshot.values.od_base|default_if_none:"—"|default:"—" }}</td><td>{{ snapshot.values.os_base|default_if_none:"—"|default:"—" }}</td></tr>
+        <tr><td>Binocular pupillary distance</td><td colspan="2">{{ snapshot.values.binocular_pd|pd_value }}</td></tr>
+        <tr><td>Monocular pupillary distance</td><td>{{ snapshot.values.od_monocular_pd|pd_value }}</td><td>{{ snapshot.values.os_monocular_pd|pd_value }}</td></tr>
+      </tbody>
+    </table>
 
-  {% if prescription.notes %}
-  <h2>Notes</h2>
-  <p>{{ prescription.notes }}</p>
-  {% endif %}
-
-  <div class="signature">
-    <div>
-      <strong>Prescriber</strong><br>
-      {{ prescriber.get_full_name|default:prescriber.username }}<br>
-      {% if prescriber.staff_profile.registration_number %}
-      Reg: {{ prescriber.staff_profile.registration_number }}<br>
-      {% endif %}
-      {% if prescriber.staff_profile.professional_title %}
-      {{ prescriber.staff_profile.professional_title }}<br>
-      {% endif %}
-      Date: {{ prescription.issue_date|date:"d M Y" }}
-    </div>
-    <div>
-      <strong>Patient signature</strong><br>
-      <br>
-      Date: _______________
-    </div>
-  </div>
-
-  <div class="no-print" style="margin-top:24px;text-align:center">
-    <button onclick="window.print()" class="btn btn-primary">Print prescription</button>
-    <a href="{% url 'clinical:examination_detail' prescription.examination.pk %}" class="btn">Back to examination</a>
-  </div>
+    <div class="directions"><strong>Instructions:</strong> Present this prescription when ordering spectacles.</div>
+    <section class="signatures">
+      <div class="signature"><strong>Prescriber</strong>{{ snapshot.prescriber_name }}{% if snapshot.professional_title %}<br>{{ snapshot.professional_title }}{% endif %}{% if snapshot.registration_number %}<br>Registration: {{ snapshot.registration_number }}{% endif %}<br>Issued {{ snapshot.issue_date }}</div>
+      <div class="signature"><strong>Signature / clinic stamp</strong><br><br>Date: __________________</div>
+    </section>
+    {% if issue.amendment %}<p class="amendment">Corrected prescription · Version {{ issue.version }} · {{ issue.amendment.amended_at|date:"d M Y" }}</p>{% endif %}
+    <div class="controls"><button type="button" onclick="window.print()">Print or save as PDF</button></div>
+  </main>
 </body>
 </html>

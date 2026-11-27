@@ -111,3 +111,70 @@ class AuditLog(models.Model):
 
     def __str__(self):
         return f"{self.action} · {self.resource_type} · {self.timestamp:%Y-%m-%d %H:%M}"
+
+
+class SMSOutboxMessage(models.Model):
+    """Transactional outbox for patient messages; message body and recipient stay private."""
+
+    class Event(models.TextChoices):
+        PATIENT_WELCOME = "patient_welcome", "Patient registration welcome"
+
+    class Status(models.TextChoices):
+        QUEUED = "queued", "Queued"
+        SENDING = "sending", "Sending"
+        ACCEPTED = "accepted", "Accepted by provider"
+        DELIVERED = "delivered", "Delivered"
+        REJECTED = "rejected", "Rejected"
+        UNCERTAIN = "uncertain", "Needs reconciliation"
+        SUPPRESSED = "suppressed", "Suppressed"
+
+    patient = models.ForeignKey("patients.Patient", on_delete=models.PROTECT, related_name="sms_messages")
+    event = models.CharField(max_length=32, choices=Event.choices)
+    event_key = models.CharField(max_length=100, unique=True)
+    recipient = models.CharField(max_length=24, blank=True)
+    message = models.TextField(blank=True)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.QUEUED, db_index=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    provider = models.CharField(max_length=32, default="arkesel")
+    provider_reference = models.CharField(max_length=128, blank=True, db_index=True)
+    next_attempt_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    claim_token = models.UUIDField(null=True, blank=True)
+    claim_expires_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    last_error = models.CharField(max_length=240, blank=True)
+    suppressed_reason = models.CharField(max_length=240, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    accepted_at = models.DateTimeField(null=True, blank=True)
+    delivered_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        permissions = [
+            ("view_clinic_sms_history", "Can view clinic SMS communication history"),
+            ("reconcile_clinic_sms", "Can reconcile uncertain clinic SMS messages"),
+        ]
+        indexes = [models.Index(fields=["status", "next_attempt_at", "created_at"], name="clinic_sms_due_idx")]
+
+    @property
+    def masked_recipient(self):
+        if len(self.recipient) < 7:
+            return "••••"
+        return f"{self.recipient[:4]}••••{self.recipient[-3:]}"
+
+    def __str__(self):
+        return f"{self.event} · {self.status} · {self.created_at:%Y-%m-%d %H:%M}"
+
+
+class SMSDeliveryReport(models.Model):
+    """An Arkesel delivery callback accepted only after signature verification."""
+
+    message = models.ForeignKey(SMSOutboxMessage, on_delete=models.CASCADE, related_name="delivery_reports")
+    provider_event_id = models.CharField(max_length=128, unique=True)
+    provider_status = models.CharField(max_length=32)
+    received_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-received_at"]
+
+    def __str__(self):
+        return f"{self.provider_status} · {self.received_at:%Y-%m-%d %H:%M}"

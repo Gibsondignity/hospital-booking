@@ -9,7 +9,15 @@ from clinic.test_helpers import ClinicTestCase
 class AuthenticationAndStaffTests(ClinicTestCase):
     def test_dashboard_requires_authentication(self):
         response = self.client.get(reverse("dashboard:home"))
-        self.assertRedirects(response, f"{reverse('accounts:login')}?next=/")
+        self.assertRedirects(response, f"{reverse('accounts:login')}?next={reverse('dashboard:home')}")
+
+    def test_staff_login_uses_dashboard_default_and_keeps_valid_deep_link(self):
+        response = self.client.post(reverse("accounts:login"), {"username": "receptionist", "password": "TestPass-482!"})
+        self.assertRedirects(response, reverse("dashboard:home"))
+        deep_link = f"{reverse('appointment:list')}?date=2026-12-03"
+        client = Client()
+        response = client.post(f"{reverse('accounts:login')}?next={deep_link}", {"username": "receptionist", "password": "TestPass-482!"})
+        self.assertRedirects(response, deep_link)
 
     def test_internal_patient_route_redirects_anonymous_user(self):
         response = self.client.get(reverse("patients:list"))
