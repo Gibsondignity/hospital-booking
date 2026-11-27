@@ -6,6 +6,9 @@ app_name = "optical"
 
 urlpatterns = [
     path("", views.optical_dashboard, name="dashboard"),
+    path("renewals/", views.renewal_worklist, name="renewal_worklist"),
+    path("collections/<int:pk>/print/", views.collection_record_print, name="collection_print"),
+    path("collections/<int:pk>/correct-date/", views.collection_date_correct, name="collection_date_correct"),
     path("orders/", views.order_list, name="order_list"),
     path("orders/from-prescription/<int:prescription_pk>/", views.order_create, name="order_create"),
     path("orders/<int:pk>/", views.order_detail, name="order_detail"),

@@ -4,6 +4,7 @@ from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db.models import Count, Q
+from django.db.models import Sum
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -18,6 +19,8 @@ from clinical.models import EyeglassPrescription
 from .forms import (
     CancellationForm,
     CollectionForm,
+    CollectionDateCorrectionForm,
+    CollectionLineFormSet,
     FrameForm,
     LensFeatureForm,
     LensProductForm,
@@ -28,13 +31,14 @@ from .forms import (
     QualityCheckForm,
     StockAdjustmentForm,
 )
-from .models import Frame, InventoryMovement, LensFeature, LensProduct, OpticalLab, OpticalOrder, OpticalOrderItem
+from .models import CollectionRecord, CollectionRecordLine, Frame, InventoryMovement, LensFeature, LensProduct, OpticalLab, OpticalOrder, OpticalOrderItem
 from .services import (
     ALLOWED_TRANSITIONS,
     add_order_item,
     adjust_frame_stock,
     cancel_order,
     collect_order,
+    correct_collection_date,
     confirm_order,
     create_order_from_prescription,
     record_quality_check,
@@ -73,7 +77,91 @@ def optical_dashboard(request):
     ready = _order_queryset().filter(status=OpticalOrder.Status.READY).order_by("actual_ready_at")[:8]
     overdue = _order_queryset().overdue().order_by("expected_ready_date")[:8]
     recent = _order_queryset().order_by("-created_at")[:8]
-    return render(request, "optical/dashboard.html", {"metrics": metrics, "ready_orders": ready, "overdue_orders": overdue, "recent_orders": recent})
+    today = timezone.localdate()
+    metrics["renewal_due_soon"] = CollectionRecordLine.objects.due_soon(days=60, on_date=today).count()
+    metrics["renewal_overdue"] = CollectionRecordLine.objects.overdue(on_date=today).count()
+    metrics["collection_date_review"] = CollectionRecordLine.objects.needs_date_review().count()
+    due_work = CollectionRecordLine.objects.active_cycles().select_related(
+        "collection_record__patient", "order_item__order",
+    ).filter(renewal_due_date__lte=today + timedelta(days=60)).order_by("renewal_due_date")[:8]
+    return render(request, "optical/dashboard.html", {
+        "metrics": metrics, "ready_orders": ready, "overdue_orders": overdue,
+        "recent_orders": recent, "renewal_work": due_work,
+    })
+
+
+@clinic_permission_required("optical.view_collectionrecordline")
+def renewal_worklist(request):
+    today = timezone.localdate()
+    selected_filter = request.GET.get("filter", "due_soon")
+    rows = CollectionRecordLine.objects.select_related(
+        "collection_record__patient", "collection_record__handed_over_by",
+        "order_item__order", "previous_cycle",
+    )
+    counts = {
+        "due_soon": CollectionRecordLine.objects.due_soon(days=60, on_date=today).count(),
+        "overdue": CollectionRecordLine.objects.overdue(on_date=today).count(),
+        "review": CollectionRecordLine.objects.needs_date_review().count(),
+    }
+    if selected_filter == "overdue":
+        rows = rows.overdue(on_date=today).order_by("renewal_due_date", "pk")
+    elif selected_filter == "review":
+        rows = rows.needs_date_review().order_by("created_at", "pk")
+    else:
+        selected_filter = "due_soon"
+        rows = rows.due_soon(days=60, on_date=today).order_by("renewal_due_date", "pk")
+    page = Paginator(rows, 30).get_page(request.GET.get("page"))
+    from clinical.models import ClinicalExamination, EyeglassPrescription
+    prescription_cache = {}
+    for line in page.object_list:
+        patient_id = line.collection_record.patient_id
+        if patient_id not in prescription_cache:
+            prescription_cache[patient_id] = EyeglassPrescription.objects.filter(
+                patient_id=patient_id,
+                status=EyeglassPrescription.Status.ACTIVE,
+                examination__status=ClinicalExamination.Status.FINALIZED,
+                issues__isnull=False,
+            ).select_related("patient").order_by("-issue_date", "-pk").first()
+        line.renewal_prescription = prescription_cache[patient_id]
+    return render(request, "optical/renewal_worklist.html", {
+        "page_obj": page, "counts": counts, "selected_filter": selected_filter,
+    })
+
+
+@clinic_permission_required("optical.view_collectionrecord")
+def collection_record_print(request, pk):
+    record = get_object_or_404(
+        CollectionRecord.objects.select_related("patient", "order", "handed_over_by", "prescription_issue")
+        .prefetch_related("lines__order_item"), pk=pk,
+    )
+    from clinic.models import ClinicConfiguration
+    return render(request, "optical/collection_print.html", {
+        "record": record, "clinic": ClinicConfiguration.active(),
+        "lines": record.lines.select_related("order_item"),
+    })
+
+
+@clinic_permission_required("optical.correct_collection_date")
+def collection_date_correct(request, pk):
+    record = get_object_or_404(CollectionRecord.objects.select_related("order", "patient"), pk=pk)
+    form = CollectionDateCorrectionForm(request.POST or None, initial={
+        "corrected_collected_at": timezone.localtime(record.effective_collected_at).strftime("%Y-%m-%dT%H:%M"),
+    })
+    if request.method == "POST" and form.is_valid():
+        try:
+            correct_collection_date(
+                record, request.user,
+                corrected_collected_at=form.cleaned_data["corrected_collected_at"],
+                reason=form.cleaned_data["reason"],
+            )
+            messages.success(request, "Collection date corrected and pending renewal reminders recalculated.")
+            return form_saved_response(request, reverse("optical:order_detail", kwargs={"pk": record.order_id}))
+        except ValidationError as exc:
+            _message_error(request, exc)
+    return render_dashboard_form(request, "shared/form.html", {
+        "form": form, "page_title": f"Correct collection date · {record.order.order_number}",
+        "submit_label": "Save audited correction",
+    })
 
 
 @clinic_permission_required("optical.view_opticalorder")
@@ -115,6 +203,13 @@ def order_create(request, prescription_pk):
     if expired and not request.user.has_perm("optical.override_expired_prescription"):
         messages.error(request, "This prescription has expired. An administrator must authorize its use.")
         return redirect("patients:detail", pk=prescription.patient_id)
+    renewal_of = None
+    renewal_id = request.GET.get("renewal_of", "").strip()
+    if renewal_id.isdigit():
+        renewal_of = get_object_or_404(
+            CollectionRecordLine.objects.active_cycles().select_related("collection_record__patient"),
+            pk=int(renewal_id), collection_record__patient=prescription.patient,
+        )
     order_form = OpticalOrderForm(request.POST or None, prefix="order", initial={"expected_ready_date": timezone.localdate() + timedelta(days=7)})
     item_form = OpticalOrderItemForm(request.POST or None, prefix="item")
     if request.method == "POST" and order_form.is_valid() and item_form.is_valid():
@@ -122,7 +217,10 @@ def order_create(request, prescription_pk):
         order = create_order_from_prescription(prescription, request.user, **values)
         item_values = {field: item_form.cleaned_data[field] for field in item_form.Meta.fields if field != "lens_features"}
         try:
-            add_order_item(order, request.user, feature_ids=item_form.cleaned_data["lens_features"].values_list("pk", flat=True), **item_values)
+            add_order_item(
+                order, request.user, renewal_of=renewal_of,
+                feature_ids=item_form.cleaned_data["lens_features"].values_list("pk", flat=True), **item_values,
+            )
         except ValidationError as exc:
             order.delete()
             _message_error(request, exc)
@@ -132,7 +230,7 @@ def order_create(request, prescription_pk):
     return render_dashboard_form(request, "optical/order_form.html", {
         "order_form": order_form, "item_form": item_form, "prescription": prescription,
         "frames": Frame.objects.active().select_related("category").order_by("-quantity_in_stock", "brand", "name"),
-        "expired": expired, "page_title": "Create glasses order",
+        "expired": expired, "renewal_of": renewal_of, "page_title": "Create glasses order",
     })
 
 
@@ -143,6 +241,7 @@ def order_detail(request, pk):
     return render(request, "optical/order_detail.html", {
         "order": order, "next_statuses": next_statuses,
         "can_edit": order.status == OpticalOrder.Status.DRAFT and request.user.has_perm("optical.change_opticalorder"),
+        "collection_records": order.collection_records.prefetch_related("lines", "date_corrections__corrected_by").order_by("collected_at", "pk"),
     })
 
 
@@ -264,16 +363,48 @@ def order_collect(request, pk):
     if order.status != OpticalOrder.Status.READY:
         messages.error(request, "This order is not ready for collection.")
         return redirect("optical:order_detail", pk=pk)
+    order_items = list(order.items.select_related("frame", "lens_product").prefetch_related("feature_lines__feature").all())
+    prior_quantities = {
+        row["order_item_id"]: row["quantity__sum"] or 0
+        for row in CollectionRecordLine.objects.filter(order_item__order=order)
+        .values("order_item_id").annotate(Sum("quantity"))
+    }
+    initial_lines = []
+    item_info = {}
+    for item in order_items:
+        remaining = max(item.quantity - prior_quantities.get(item.pk, 0), 0)
+        if remaining:
+            initial_lines.append({"item_id": item.pk, "quantity": remaining})
+            item_info[item.pk] = {"item": item, "remaining": remaining}
     form = CollectionForm(request.POST or None)
-    if request.method == "POST" and form.is_valid():
-        values = {field: form.cleaned_data[field] for field in form.Meta.fields}
-        try:
-            collect_order(order, request.user, **values)
-            messages.success(request, "Collection recorded successfully.")
-            return form_saved_response(request, reverse("optical:order_detail", kwargs={"pk": pk}))
-        except ValidationError as exc:
-            _message_error(request, exc)
-    return render_dashboard_form(request, "optical/collection_confirm.html", {"form": form, "order": order, "page_title": "Confirm collection"})
+    line_formset = CollectionLineFormSet(request.POST or None, prefix="lines", initial=initial_lines)
+    for line_form in line_formset:
+        item_id = line_form.initial.get("item_id")
+        line_form.pair_info = item_info.get(item_id)
+    line_forms_valid = line_formset.is_valid() if request.method == "POST" else False
+    if request.method == "POST" and form.is_valid() and line_forms_valid:
+        submitted_ids = [line.cleaned_data["item_id"] for line in line_formset]
+        if len(submitted_ids) != len(set(submitted_ids)) or set(submitted_ids) != set(item_info):
+            line_formset._non_form_errors = line_formset.error_class(["The pair list changed. Reload this collection form and try again."])
+        else:
+            values = {field: form.cleaned_data[field] for field in form.Meta.fields}
+            values["item_quantities"] = {
+                line.cleaned_data["item_id"]: {
+                    "quantity": line.cleaned_data["quantity"],
+                    "fitting_notes": line.cleaned_data["fitting_notes"],
+                }
+                for line in line_formset if line.cleaned_data
+            }
+            try:
+                collect_order(order, request.user, **values)
+                messages.success(request, "Handover recorded with its clinic-local two-year renewal date.")
+                return form_saved_response(request, reverse("optical:order_detail", kwargs={"pk": pk}))
+            except ValidationError as exc:
+                _message_error(request, exc)
+    return render_dashboard_form(request, "optical/collection_confirm.html", {
+        "form": form, "line_formset": line_formset, "order": order,
+        "item_info": item_info, "page_title": "Confirm collection",
+    })
 
 
 @clinic_permission_required("optical.cancel_optical_order")

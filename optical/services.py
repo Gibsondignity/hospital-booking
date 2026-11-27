@@ -4,13 +4,17 @@ from decimal import Decimal, ROUND_HALF_UP
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.db.models import Sum
 from django.utils import timezone
 
 from clinic.services import log_event
+from clinical.models import EyeglassPrescriptionIssue
 from clinical.models import ClinicalExamination, EyeglassPrescription
 
 from .models import (
+    CollectionDateCorrection,
     CollectionRecord,
+    CollectionRecordLine,
     Frame,
     InventoryMovement,
     OpticalOrder,
@@ -46,12 +50,22 @@ def _record_status(order, previous, user, note=""):
     )
 
 
-def create_order_from_prescription(prescription, user, **values):
+def create_order_from_prescription(prescription, user, *, renewal_of=None, **values):
     if prescription.status != EyeglassPrescription.Status.ACTIVE or prescription.examination.status != ClinicalExamination.Status.FINALIZED:
         raise ValidationError("Only a finalized eyeglass prescription can create an optical order.")
+    prescription_issue = prescription.issues.order_by("-version").first()
+    if not prescription_issue:
+        raise ValidationError("An optical order needs an issued prescription version.")
+    if renewal_of and (
+        renewal_of.collection_record.patient_id != prescription.patient_id
+        or not renewal_of.is_active_cycle
+        or renewal_of.remaining_quantity < 1
+    ):
+        raise ValidationError("Choose an active glasses cycle belonging to this patient.")
     order = OpticalOrder(
         patient=prescription.patient,
         prescription=prescription,
+        prescription_issue=prescription_issue,
         visit=prescription.visit,
         prescribing_practitioner=prescription.prescriber,
         created_by=user,
@@ -70,6 +84,8 @@ def add_order_item(order, user, *, feature_ids=None, **values):
     if order.status != OpticalOrder.Status.DRAFT:
         raise ValidationError("Pairs can only be changed while an order is a draft.")
     item = OpticalOrderItem(order=order, **values)
+    if item.renewal_of_id and item.quantity > item.renewal_of.remaining_quantity:
+        raise ValidationError("The renewal quantity exceeds the number of active pairs in the previous cycle.")
     item.save()
     feature_ids = list(feature_ids or [])
     features = item.lens_product.available_features.filter(pk__in=feature_ids, is_active=True)
@@ -252,22 +268,155 @@ def record_quality_check(order, user, *, passed, notes=""):
 
 @transaction.atomic
 def collect_order(order, user, **collection_values):
-    order = OpticalOrder.objects.select_for_update().get(pk=order.pk)
+    order = OpticalOrder.objects.select_for_update().select_related("patient", "prescription_issue").get(pk=order.pk)
     if order.status != OpticalOrder.Status.READY:
         raise ValidationError("Only an order ready for collection can be handed over.")
-    if hasattr(order, "collection_record"):
-        raise ValidationError("This order has already been collected.")
-    record = CollectionRecord(order=order, handed_over_by=user, **collection_values)
+    item_rows = list(OpticalOrderItem.objects.select_for_update().filter(order=order).select_related(
+        "frame", "lens_product", "renewal_of__collection_record"
+    ).prefetch_related("feature_lines__feature"))
+    previously_collected = {
+        row["order_item_id"]: row["qty"]
+        for row in CollectionRecordLine.objects.filter(order_item__order=order)
+        .values("order_item_id").annotate(qty=Sum("quantity"))
+    }
+    requested = collection_values.pop("item_quantities", None)
+    selected = {}
+    for item in item_rows:
+        outstanding = max(item.quantity - previously_collected.get(item.pk, 0), 0)
+        raw = requested.get(item.pk, 0) if requested is not None else outstanding
+        quantity = int(raw.get("quantity", 0) if isinstance(raw, dict) else raw)
+        fitting_notes = raw.get("fitting_notes", "") if isinstance(raw, dict) else ""
+        if quantity < 0 or quantity > outstanding:
+            raise ValidationError(f"Collection quantity for {item.pair_label} exceeds the remaining order quantity ({outstanding}).")
+        if quantity:
+            selected[item.pk] = {"item": item, "quantity": quantity, "fitting_notes": fitting_notes}
+    if not selected:
+        raise ValidationError("Select at least one pair for this handover.")
+    record = CollectionRecord(
+        order=order, patient=order.patient, prescription_issue=order.prescription_issue,
+        handed_over_by=user, **collection_values
+    )
     record.full_clean()
     record.save()
+    from clinic.models import ClinicConfiguration
+    from .models import glasses_renewal_due_date
+    clinic = ClinicConfiguration.active()
+    for selected_line in selected.values():
+        item = selected_line["item"]
+        previous_cycle = item.renewal_of
+        if previous_cycle:
+            previous_cycle = CollectionRecordLine.objects.select_for_update().get(pk=previous_cycle.pk)
+            if previous_cycle.remaining_quantity < selected_line["quantity"]:
+                raise ValidationError("This glasses cycle has already been renewed by another collection.")
+        features = ", ".join(feature.feature.name for feature in item.feature_lines.all())
+        if item.patient_supplied_frame:
+            frame_model = f"Patient-supplied · {item.patient_frame_description}"
+        else:
+            frame_model = f"{item.frame.brand} {item.frame.model_name or item.frame.name}"
+        line = CollectionRecordLine(
+            collection_record=record,
+            order_item=item,
+            quantity=selected_line["quantity"],
+            remaining_quantity=selected_line["quantity"],
+            pair_label=item.pair_label,
+            frame_model=frame_model,
+            lens_type=item.lens_product.get_lens_type_display(),
+            lens_material=item.lens_product.material,
+            coating_or_tint=features,
+            fitting_notes=selected_line["fitting_notes"],
+            renewal_due_date=glasses_renewal_due_date(record.collected_at, clinic),
+            previous_cycle=previous_cycle,
+            is_active_cycle=True,
+        )
+        line.save()
+        if previous_cycle:
+            previous_cycle.remaining_quantity -= selected_line["quantity"]
+            previous_cycle.is_active_cycle = previous_cycle.remaining_quantity > 0
+            previous_cycle._allow_cycle_balance_update = True
+            previous_cycle.save(update_fields=["remaining_quantity", "is_active_cycle"])
+
+    all_collected = True
+    for item in item_rows:
+        collected_qty = previously_collected.get(item.pk, 0) + selected.get(item.pk, {}).get("quantity", 0)
+        if collected_qty < item.quantity:
+            all_collected = False
+            break
     previous = order.status
-    order.status = OpticalOrder.Status.COLLECTED
-    order.collection_at = record.collected_at
+    order.status = OpticalOrder.Status.COLLECTED if all_collected else OpticalOrder.Status.READY
+    order.collection_at = record.collected_at if all_collected else order.collection_at
     order.updated_by = user
     order.save(update_fields=["status", "collection_at", "updated_by", "updated_at"])
-    _record_status(order, previous, user, "Order collected")
-    log_event(actor=user, action="optical.order_collected", resource=order, metadata={"order_number": order.order_number, "collector_type": record.collector_type})
+    if previous != order.status:
+        _record_status(order, previous, user, "All pairs handed over" if all_collected else "Order collected")
+    log_event(actor=user, action="optical.order_collected", resource=order, metadata={
+        "order_number": order.order_number,
+        "collector_type": record.collector_type,
+        "pair_count": sum(value["quantity"] for value in selected.values()),
+    })
     return record
+
+
+@transaction.atomic
+def correct_collection_date(collection_record, user, *, corrected_collected_at, reason):
+    if not user.has_perm("optical.correct_collection_date"):
+        raise ValidationError("You do not have permission to correct collection dates.")
+    collection_record = CollectionRecord.objects.select_for_update().get(pk=collection_record.pk)
+    old_value = collection_record.effective_collected_at
+    correction = CollectionDateCorrection.objects.create(
+        collection_record=collection_record,
+        old_collected_at=old_value,
+        new_collected_at=corrected_collected_at,
+        corrected_by=user,
+        reason=(reason or "").strip(),
+    )
+    from clinic.models import ClinicConfiguration, SMSOutboxMessage
+    from .models import glasses_renewal_due_date
+    clinic = ClinicConfiguration.active()
+    old_due_date = glasses_renewal_due_date(old_value, clinic)
+    due_date = glasses_renewal_due_date(corrected_collected_at, clinic)
+    for line in collection_record.lines.select_for_update():
+        line.renewal_due_date = due_date
+        line.historical_date_needs_review = False
+        line._allow_date_correction = True
+        line.save(update_fields=["renewal_due_date", "historical_date_needs_review"])
+    order = collection_record.order
+    if order.collection_at and order.collection_at == old_value:
+        order.collection_at = corrected_collected_at
+        order.save(update_fields=["collection_at", "updated_at"])
+    from clinic.sms import _renewal_message
+    queued_reminders = SMSOutboxMessage.objects.filter(
+        patient=collection_record.patient,
+        event=SMSOutboxMessage.Event.GLASSES_RENEWAL,
+        renewal_due_date=old_due_date,
+        status=SMSOutboxMessage.Status.QUEUED,
+    )
+    new_due_date = due_date
+    still_due_on_old_date = CollectionRecordLine.objects.active_cycles().filter(
+        collection_record__patient=collection_record.patient,
+        renewal_due_date=old_due_date,
+    ).exists()
+    for reminder in queued_reminders.select_for_update() if old_due_date != new_due_date and not still_due_on_old_date else ():
+        new_key = f"glasses-renewal:{reminder.patient_id}:{new_due_date.isoformat()}"
+        duplicate = SMSOutboxMessage.objects.filter(event_key=new_key).exclude(pk=reminder.pk).exists()
+        if duplicate:
+            reminder.status = SMSOutboxMessage.Status.SUPPRESSED
+            reminder.suppressed_reason = "A reminder already exists for the corrected renewal date."
+            reminder.last_error = "Collection date correction merged this pending event."
+            reminder.save(update_fields=["status", "suppressed_reason", "last_error", "updated_at"])
+        else:
+            reminder.event_key = new_key
+            reminder.renewal_due_date = new_due_date
+            reminder.message = _renewal_message(reminder.patient, new_due_date, clinic) if clinic else ""
+            reminder.next_attempt_at = None
+            reminder.last_error = "Pending reminder recalculated after an audited collection date correction."
+            reminder.save(update_fields=["event_key", "renewal_due_date", "message", "next_attempt_at", "last_error", "updated_at"])
+    log_event(actor=user, action="optical.collection_date_corrected", resource=collection_record, metadata={
+        "order_number": collection_record.order.order_number,
+        "old_date": old_value.isoformat(),
+        "new_date": corrected_collected_at.isoformat(),
+        "reason": reason.strip(),
+    })
+    return correction
 
 
 @transaction.atomic

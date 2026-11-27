@@ -22,6 +22,7 @@ from clinical.services import (
     amend_finalized_examination,
     complete_visit,
     finalize_examination,
+    finalize_prescription,
     get_or_create_related,
     get_previous_prescription,
     prepare_preconsultation,
@@ -824,8 +825,8 @@ class ClinicalQueryServiceTests(ClinicTestCase):
             Visit.objects.create(patient=self.make_patient(), practitioner=self.clinician, created_by=self.receptionist),
             self.clinician,
         )
-        ClinicalExamination.objects.filter(pk=overdue_exam.pk).update(examined_at=timezone.now() - timedelta(days=10))
-        overdue_exam.refresh_from_db()
+        overdue_exam.examined_at = timezone.now() - timedelta(days=10)
+        overdue_exam.save(update_fields=["examined_at", "updated_at"])
         overdue = FollowUpRecommendation.objects.create(
             examination=overdue_exam,
             patient=overdue_exam.patient,
@@ -888,6 +889,7 @@ class RoleAndClinicalObjectPermissionTests(ClinicTestCase):
         self.client.force_login(optician)
         self.assertEqual(self.client.get(reverse("clinical:prescription_print", args=[prescription.pk])).status_code, 404)
         finalize_examination(exam, self.clinician)
+        finalize_prescription(prescription, self.clinician)
         response = self.client.get(reverse("clinical:prescription_print", args=[prescription.pk]))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, self.configuration.name)
@@ -914,24 +916,27 @@ class ClinicalRegisterIntegrationTests(ClinicTestCase):
         cls.optician = User.objects.create_user(username="register-optician", role=StaffRole.OPTICIAN)
         cls.optician.groups.add(Group.objects.get(name=StaffRole.OPTICIAN))
 
-    def _finalized_record(self, note="Private clinical narrative"):
+    def _finalized_record(self, note="Private clinical narrative", *, patient_overrides=None, prescription_values=None):
         visit = Visit.objects.create(
-            patient=self.make_patient(), practitioner=self.clinician, created_by=self.receptionist
+            patient=self.make_patient(**(patient_overrides or {})), practitioner=self.clinician, created_by=self.receptionist
         )
         exam = start_consultation(visit, self.clinician)
         exam.chief_complaint = "Blurred vision"
         exam.clinical_notes = note
         exam.save()
         add_primary_diagnosis(exam, self.clinician, "Myopia")
+        rx_fields = {"od_sphere": -1, "os_sphere": -1.25, "notes": "Use for spectacles"}
+        rx_fields.update(prescription_values or {})
         prescription = EyeglassPrescription.objects.create(
             examination=exam, patient=visit.patient, visit=visit, prescriber=self.clinician,
-            od_sphere=-1, os_sphere=-1.25, notes="Use for spectacles",
+            **rx_fields,
         )
         FollowUpRecommendation.objects.create(
             examination=exam, patient=visit.patient, required=True,
             due_date=timezone.localdate() + timedelta(days=14), reason="Refraction review",
         )
         finalize_examination(exam, self.clinician)
+        finalize_prescription(prescription, self.clinician)
         prescription.refresh_from_db()
         return visit, exam, prescription
 
@@ -975,8 +980,31 @@ class ClinicalRegisterIntegrationTests(ClinicTestCase):
         detail = self.client.get(reverse("clinical:prescription_detail", args=[prescription.pk]))
         self.assertEqual(detail.status_code, 200)
         self.assertContains(detail, prescription.prescription_number)
-        self.assertContains(detail, "Use for spectacles")
+        self.assertNotContains(detail, "Use for spectacles")
         self.assertNotContains(detail, "Private clinical narrative")
+
+    def test_printed_issue_wraps_long_names_preserves_zero_and_omits_internal_notes(self):
+        long_first = "Alexandria" * 7
+        long_last = "Mensah" * 10
+        _visit, _exam, prescription = self._finalized_record(
+            patient_overrides={"first_name": long_first, "last_name": long_last},
+            prescription_values={"od_sphere": 0, "os_sphere": None, "notes": "Internal dispensing note"},
+        )
+        issue = prescription.issues.get()
+        self.client.force_login(self.optician)
+        response = self.client.get(
+            reverse("clinical:prescription_print", args=[prescription.pk]),
+            {"version": issue.version},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, long_first)
+        self.assertContains(response, long_last)
+        self.assertContains(response, "+0.00 D")
+        self.assertContains(response, "—")
+        self.assertContains(response, "@page { size: A4")
+        self.assertContains(response, "window.print()")
+        self.assertNotContains(response, "Internal dispensing note")
+        self.assertNotContains(response, "Private clinical narrative")
 
     def test_optician_cannot_see_draft_prescription(self):
         visit = Visit.objects.create(patient=self.make_patient(), practitioner=self.clinician, created_by=self.receptionist)

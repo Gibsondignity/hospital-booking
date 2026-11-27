@@ -515,6 +515,8 @@ class EyeglassPrescription(FinalizedExaminationProtectedModel):
             raise ValidationError(errors)
 
     def save(self, *args, **kwargs):
+        if not getattr(self, "_allow_issue_after_finalization", False):
+            self._ensure_examination_editable(lock=True)
         if not self.valid_until and self.issue_date:
             clinic = ClinicConfiguration.active()
             validity_days = clinic.default_prescription_validity_days if clinic else 365
@@ -538,6 +540,7 @@ class EyeglassPrescription(FinalizedExaminationProtectedModel):
     def delete(self, *args, **kwargs):
         if self.status != self.Status.DRAFT:
             raise ValidationError("Issued prescriptions cannot be deleted.")
+        self._ensure_examination_editable(lock=True)
         return super().delete(*args, **kwargs)
 
     @property

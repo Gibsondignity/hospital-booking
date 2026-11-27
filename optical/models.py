@@ -1,6 +1,7 @@
 """Optical catalogue, inventory, production, and collection records."""
 
 from datetime import timedelta
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from decimal import Decimal
 
 from django.conf import settings
@@ -202,6 +203,10 @@ class OpticalOrder(models.Model):
     order_number = models.CharField(max_length=24, unique=True, editable=False)
     patient = models.ForeignKey("patients.Patient", on_delete=models.PROTECT, related_name="optical_orders")
     prescription = models.ForeignKey("clinical.EyeglassPrescription", on_delete=models.PROTECT, related_name="optical_orders")
+    prescription_issue = models.ForeignKey(
+        "clinical.EyeglassPrescriptionIssue", on_delete=models.PROTECT, null=True, blank=True,
+        related_name="optical_orders",
+    )
     visit = models.ForeignKey("visits.Visit", on_delete=models.PROTECT, related_name="optical_orders", null=True, blank=True)
     prescribing_practitioner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="prescribed_optical_orders")
     assigned_optician = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, related_name="assigned_optical_orders", null=True, blank=True)
@@ -252,19 +257,36 @@ class OpticalOrder(models.Model):
             ("collect_optical_order", "Can record optical order collection"),
             ("cancel_optical_order", "Can cancel optical orders"),
             ("override_expired_prescription", "Can override expired prescriptions for optical orders"),
+            ("correct_collection_date", "Can correct collection dates with an audit reason"),
         ]
 
     def __str__(self):
         return f"{self.order_number} · {self.patient.full_name}"
 
+    @property
+    def collection_record(self):
+        """Compatibility accessor for the first handover on older order screens."""
+        return self.collection_records.order_by("collected_at", "pk").first()
+
     def clean(self):
         errors = {}
+        if self.pk and self.status != self.Status.DRAFT:
+            previous = type(self).objects.filter(pk=self.pk).values("prescription_id", "prescription_issue_id").first()
+            if previous and (
+                previous["prescription_id"] != self.prescription_id
+                or previous["prescription_issue_id"] != self.prescription_issue_id
+            ):
+                errors["prescription_issue"] = "A confirmed order keeps its original issued prescription version."
+        if not self.pk and not self.prescription_issue_id:
+            errors["prescription_issue"] = "New optical orders must use an issued prescription version."
         if self.prescription_id and self.patient_id != self.prescription.patient_id:
             errors["patient"] = "The order patient must match the prescription patient."
         if self.prescription_id and self.visit_id and self.visit_id != self.prescription.visit_id:
             errors["visit"] = "The order visit must match the prescription visit."
         if self.prescription_id and self.prescribing_practitioner_id != self.prescription.prescriber_id:
             errors["prescribing_practitioner"] = "The prescribing practitioner must match the clinical prescription."
+        if self.prescription_issue_id and self.prescription_issue.prescription_id != self.prescription_id:
+            errors["prescription_issue"] = "The issued prescription version must match the prescription record."
         if self.assigned_optician_id and self.assigned_optician.role != "optician":
             errors["assigned_optician"] = "Assign an optician to this order."
         if self.discount_type == self.DiscountType.PERCENTAGE and self.discount_value > Decimal("100.00"):
@@ -299,6 +321,10 @@ class OpticalOrder(models.Model):
 
 class OpticalOrderItem(models.Model):
     order = models.ForeignKey(OpticalOrder, on_delete=models.CASCADE, related_name="items")
+    renewal_of = models.ForeignKey(
+        "optical.CollectionRecordLine", on_delete=models.PROTECT, null=True, blank=True,
+        related_name="renewal_order_items",
+    )
     pair_label = models.CharField(max_length=80, default="Primary pair")
     frame = models.ForeignKey(Frame, on_delete=models.PROTECT, related_name="order_items", null=True, blank=True)
     patient_supplied_frame = models.BooleanField(default=False)
@@ -339,6 +365,13 @@ class OpticalOrderItem(models.Model):
 
     def clean(self):
         errors = {}
+        if self.renewal_of_id and self.order_id and self.renewal_of.collection_record.patient_id != self.order.patient_id:
+            errors["renewal_of"] = "A renewal must continue a glasses cycle for this same patient."
+        if self.renewal_of_id and (
+            not self.renewal_of.is_active_cycle
+            or self.renewal_of.remaining_quantity < self.quantity
+        ):
+            errors["renewal_of"] = "The selected glasses cycle no longer has enough unrenewed pairs."
         if self.patient_supplied_frame and self.frame_id:
             errors["frame"] = "Do not select inventory for a patient-supplied frame."
         if not self.patient_supplied_frame and not self.frame_id:
@@ -434,12 +467,31 @@ class QualityCheck(models.Model):
         ordering = ["-checked_at"]
 
 
+class CollectionRecordQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise ValidationError("Collection events are immutable; correct a date through the audited workflow.")
+
+    def delete(self):
+        raise ValidationError("Collection events cannot be deleted.")
+
+    def bulk_update(self, objs, fields, **kwargs):
+        raise ValidationError("Collection events are immutable.")
+
+    def bulk_create(self, objs, **kwargs):
+        raise ValidationError("Use the audited optical collection workflow.")
+
+
 class CollectionRecord(models.Model):
     class CollectorType(models.TextChoices):
         PATIENT = "patient", "Patient"
         REPRESENTATIVE = "representative", "Representative"
 
-    order = models.OneToOneField(OpticalOrder, on_delete=models.PROTECT, related_name="collection_record")
+    order = models.ForeignKey(OpticalOrder, on_delete=models.PROTECT, related_name="collection_records")
+    patient = models.ForeignKey("patients.Patient", on_delete=models.PROTECT, related_name="glasses_collections", null=True, blank=True)
+    prescription_issue = models.ForeignKey(
+        "clinical.EyeglassPrescriptionIssue", on_delete=models.PROTECT, related_name="collection_records",
+        null=True, blank=True,
+    )
     collected_at = models.DateTimeField(default=timezone.now)
     collector_type = models.CharField(max_length=16, choices=CollectorType.choices, default=CollectorType.PATIENT)
     collector_name = models.CharField(max_length=140, blank=True)
@@ -447,6 +499,170 @@ class CollectionRecord(models.Model):
     handed_over_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="optical_handovers")
     notes = models.TextField(blank=True)
 
+    objects = CollectionRecordQuerySet.as_manager()
+
+    @property
+    def effective_collected_at(self):
+        correction = self.date_corrections.order_by("-corrected_at", "-pk").first()
+        return correction.new_collected_at if correction else self.collected_at
+
     def clean(self):
         if self.collector_type == self.CollectorType.REPRESENTATIVE and not self.collector_name:
             raise ValidationError({"collector_name": "Record the representative's name."})
+        if not self.pk and not self.patient_id:
+            raise ValidationError({"patient": "A collection must identify its patient."})
+        if not self.pk and not self.prescription_issue_id:
+            raise ValidationError({"prescription_issue": "A collection must retain the issued prescription version."})
+        if self.order_id and self.patient_id and self.patient_id != self.order.patient_id:
+            raise ValidationError({"patient": "The collection patient must match the optical order."})
+        if self.order_id and self.prescription_issue_id and self.prescription_issue_id != self.order.prescription_issue_id:
+            raise ValidationError({"prescription_issue": "Use the prescription version linked to the optical order."})
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            raise ValidationError("Collection events are immutable; correct dates with the audited workflow.")
+        self.full_clean()
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Collection events cannot be deleted.")
+
+
+def glasses_renewal_due_date(collected_at, clinic=None):
+    """Return the clinic-local collection date plus two calendar years."""
+    clinic = clinic or None
+    timezone_name = clinic.timezone if clinic else settings.TIME_ZONE
+    try:
+        local_timezone = ZoneInfo(timezone_name)
+    except (ZoneInfoNotFoundError, TypeError):
+        local_timezone = ZoneInfo(settings.TIME_ZONE)
+    collected_date = timezone.localtime(collected_at, local_timezone).date() if timezone.is_aware(collected_at) else collected_at.date()
+    target_year = collected_date.year + 2
+    try:
+        return collected_date.replace(year=target_year)
+    except ValueError:
+        return collected_date.replace(year=target_year, day=28)
+
+
+class CollectionRecordLineQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise ValidationError("Collected pair history can only change through collection workflows.")
+
+    def delete(self):
+        raise ValidationError("Collected pair history cannot be deleted.")
+
+    def bulk_update(self, objs, fields, **kwargs):
+        raise ValidationError("Collected pair history can only change through collection workflows.")
+
+    def bulk_create(self, objs, **kwargs):
+        raise ValidationError("Use the audited optical collection workflow.")
+
+    def active_cycles(self):
+        return self.filter(is_active_cycle=True, remaining_quantity__gt=0, historical_date_needs_review=False)
+
+    def overdue(self, on_date=None):
+        return self.active_cycles().filter(renewal_due_date__lt=on_date or timezone.localdate())
+
+    def due_soon(self, days=60, on_date=None):
+        day = on_date or timezone.localdate()
+        return self.active_cycles().filter(renewal_due_date__range=(day, day + timedelta(days=days)))
+
+    def needs_date_review(self):
+        return self.filter(historical_date_needs_review=True)
+
+
+class CollectionRecordLine(models.Model):
+    """One or more identical pairs handed over in a specific collection event."""
+
+    class Status(models.TextChoices):
+        COLLECTED = "collected", "Collected"
+
+    collection_record = models.ForeignKey(CollectionRecord, on_delete=models.PROTECT, related_name="lines")
+    order_item = models.ForeignKey(OpticalOrderItem, on_delete=models.PROTECT, related_name="collection_lines")
+    quantity = models.PositiveSmallIntegerField()
+    remaining_quantity = models.PositiveSmallIntegerField(default=0)
+    pair_label = models.CharField(max_length=80)
+    frame_model = models.CharField(max_length=220, blank=True)
+    lens_type = models.CharField(max_length=80, blank=True)
+    lens_material = models.CharField(max_length=100, blank=True)
+    coating_or_tint = models.CharField(max_length=220, blank=True)
+    fitting_notes = models.TextField(blank=True)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.COLLECTED)
+    renewal_due_date = models.DateField(null=True, blank=True, db_index=True)
+    previous_cycle = models.ForeignKey("self", on_delete=models.PROTECT, null=True, blank=True, related_name="renewal_cycles")
+    is_active_cycle = models.BooleanField(default=True, db_index=True)
+    historical_date_needs_review = models.BooleanField(default=False, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "pk"]
+        indexes = [models.Index(fields=["is_active_cycle", "renewal_due_date"])]
+
+    objects = CollectionRecordLineQuerySet.as_manager()
+
+    def clean(self):
+        if self.quantity < 1:
+            raise ValidationError({"quantity": "Record at least one pair in a collection event."})
+        if self.collection_record_id and self.order_item_id and self.collection_record.order_id != self.order_item.order_id:
+            raise ValidationError({"order_item": "Collected pairs must belong to this optical order."})
+        if self.previous_cycle_id and self.previous_cycle.collection_record.patient_id != self.collection_record.patient_id:
+            raise ValidationError({"previous_cycle": "A renewal must belong to the same patient."})
+        if not self.historical_date_needs_review and self.renewal_due_date is None:
+            raise ValidationError({"renewal_due_date": "A verified collection needs a renewal due date."})
+        if self.remaining_quantity > self.quantity:
+            raise ValidationError({"remaining_quantity": "Remaining renewal quantity cannot exceed the collected quantity."})
+
+    def save(self, *args, **kwargs):
+        if self.pk and not (
+            getattr(self, "_allow_cycle_balance_update", False)
+            or getattr(self, "_allow_date_correction", False)
+        ):
+            raise ValidationError("Collected pair history cannot be edited outside collection workflows.")
+        if not self.pk and not self.remaining_quantity:
+            self.remaining_quantity = self.quantity
+        self.full_clean()
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Collected pair history cannot be deleted.")
+
+
+class CollectionDateCorrectionQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise ValidationError("Collection date corrections are append-only.")
+
+    def delete(self):
+        raise ValidationError("Collection date corrections are append-only.")
+
+    def bulk_update(self, objs, fields, **kwargs):
+        raise ValidationError("Collection date corrections are append-only.")
+
+    def bulk_create(self, objs, **kwargs):
+        raise ValidationError("Use the audited collection date correction workflow.")
+
+
+class CollectionDateCorrection(models.Model):
+    collection_record = models.ForeignKey(CollectionRecord, on_delete=models.PROTECT, related_name="date_corrections")
+    old_collected_at = models.DateTimeField()
+    new_collected_at = models.DateTimeField()
+    corrected_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="optical_collection_corrections")
+    reason = models.TextField()
+    corrected_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        ordering = ["-corrected_at", "-pk"]
+
+    objects = CollectionDateCorrectionQuerySet.as_manager()
+
+    def clean(self):
+        if not self.reason.strip():
+            raise ValidationError({"reason": "A correction reason is required."})
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            raise ValidationError("Collection date corrections are append-only audit records.")
+        self.full_clean()
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Collection date corrections cannot be deleted.")

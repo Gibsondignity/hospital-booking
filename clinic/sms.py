@@ -7,8 +7,9 @@ import logging
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import datetime, timedelta
 from uuid import uuid4
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.conf import settings
 from django.db import OperationalError, close_old_connections, transaction
@@ -66,6 +67,99 @@ def enqueue_patient_welcome(patient):
     if created and row.status == SMSOutboxMessage.Status.QUEUED:
         transaction.on_commit(lambda message_id=row.pk: submit_sms_work(message_id))
     return row
+
+
+def _clinic_timezone(clinic):
+    try:
+        return ZoneInfo(clinic.timezone if clinic else "Africa/Accra")
+    except (ZoneInfoNotFoundError, TypeError):
+        return ZoneInfo(settings.TIME_ZONE)
+
+
+def _clinic_datetime(now, clinic):
+    return timezone.localtime(now, _clinic_timezone(clinic))
+
+
+def _renewal_message(patient, due_date, clinic):
+    return (
+        f"Your glasses review at {clinic.name} is due on {due_date:%d %b %Y}. "
+        f"Please call {clinic.phone} to arrange a visit."
+    )
+
+
+def enqueue_due_renewals(*, now=None, limit=100):
+    """Create at most one grouped patient/date renewal event for due cycles."""
+    from optical.models import CollectionRecordLine
+
+    clinic = ClinicConfiguration.active()
+    if not clinic or not clinic.glasses_renewal_sms_enabled or limit <= 0:
+        return 0
+    now = now or timezone.now()
+    local_now = _clinic_datetime(now, clinic)
+    if local_now.timetz().replace(tzinfo=None) < clinic.glasses_renewal_reminder_time:
+        return 0
+    oldest = local_now.date() - timedelta(days=clinic.glasses_renewal_catch_up_days)
+    candidates = list(
+        CollectionRecordLine.objects.active_cycles()
+        .filter(renewal_due_date__gte=oldest, renewal_due_date__lte=local_now.date())
+        .values_list("collection_record__patient_id", "renewal_due_date")
+        .distinct()
+        .order_by("renewal_due_date", "collection_record__patient_id")[:limit]
+    )
+    created = 0
+    for patient_id, due_date in candidates:
+        from patients.models import Patient
+
+        patient = Patient.objects.get(pk=patient_id)
+        event_key = f"glasses-renewal:{patient_id}:{due_date.isoformat()}"
+        recipient = normalise_ghana_phone(patient.phone)
+        reason = ""
+        if not patient.sms_opt_in:
+            reason = "Patient has not agreed to receive SMS messages."
+        elif not valid_ghana_phone(recipient):
+            reason = "The patient's current phone number is not a valid Ghana number."
+        row, was_created = SMSOutboxMessage.objects.get_or_create(
+            event_key=event_key,
+            defaults={
+                "patient": patient,
+                "event": SMSOutboxMessage.Event.GLASSES_RENEWAL,
+                "renewal_due_date": due_date,
+                "recipient": recipient if valid_ghana_phone(recipient) else "",
+                "message": "" if reason else _renewal_message(patient, due_date, clinic),
+                "status": SMSOutboxMessage.Status.SUPPRESSED if reason else SMSOutboxMessage.Status.QUEUED,
+                "suppressed_reason": reason,
+            },
+        )
+        if was_created:
+            created += 1
+    return created
+
+
+def _renewal_dispatch_state(row, patient, clinic, now):
+    """Return (state, detail, recipient, body); state is send, suppress, or defer."""
+    from optical.models import CollectionRecordLine
+
+    due_date = row.renewal_due_date
+    if not clinic or not clinic.glasses_renewal_sms_enabled or due_date is None:
+        return "suppress", "Glasses renewal reminders are not enabled or lack a due date.", "", ""
+    local_now = _clinic_datetime(now, clinic)
+    oldest = local_now.date() - timedelta(days=clinic.glasses_renewal_catch_up_days)
+    if due_date > local_now.date():
+        return "defer", "Renewal date has not arrived.", "", ""
+    if due_date < oldest:
+        return "suppress", "Renewal date is outside the configured catch-up window.", "", ""
+    if due_date == local_now.date() and local_now.timetz().replace(tzinfo=None) < clinic.glasses_renewal_reminder_time:
+        return "defer", "Configured local reminder time has not arrived.", "", ""
+    if not CollectionRecordLine.objects.active_cycles().filter(
+        collection_record__patient=patient, renewal_due_date=due_date,
+    ).exists():
+        return "suppress", "No active glasses cycle remains for this renewal date.", "", ""
+    if not patient.sms_opt_in:
+        return "suppress", "Patient has not agreed to receive SMS messages.", "", ""
+    recipient = normalise_ghana_phone(patient.phone)
+    if not valid_ghana_phone(recipient):
+        return "suppress", "The patient's current phone number is not a valid Ghana number.", "", ""
+    return "send", "", recipient, _renewal_message(patient, due_date, clinic)
 
 
 def _get_executor():
@@ -224,39 +318,52 @@ def process_outbox_message(message_id):
             return None
         row = SMSOutboxMessage.objects.select_related("patient").get(pk=message_id)
         patient = row.patient
-        if not patient.sms_opt_in:
-            _complete_claim(
-                row.pk,
-                token,
-                status=SMSOutboxMessage.Status.SUPPRESSED,
-                suppressed_reason="Patient has not agreed to receive SMS messages.",
-            )
-            return SMSOutboxMessage.Status.SUPPRESSED
-
-        recipient = normalise_ghana_phone(patient.phone)
-        if not valid_ghana_phone(recipient):
-            _complete_claim(
-                row.pk,
-                token,
-                status=SMSOutboxMessage.Status.SUPPRESSED,
-                suppressed_reason="The patient's current phone number is not a valid Ghana number.",
-            )
-            return SMSOutboxMessage.Status.SUPPRESSED
-
         clinic = ClinicConfiguration.active()
-        if not clinic:
-            _complete_claim(
-                row.pk,
-                token,
-                status=SMSOutboxMessage.Status.SUPPRESSED,
-                suppressed_reason="The active clinic configuration is missing.",
+        if row.event == SMSOutboxMessage.Event.GLASSES_RENEWAL:
+            state, detail, recipient, message = _renewal_dispatch_state(row, patient, clinic, timezone.now())
+            if state == "defer":
+                due_date = row.renewal_due_date
+                local_now = _clinic_datetime(timezone.now(), clinic)
+                if due_date and due_date > local_now.date():
+                    next_local = datetime.combine(due_date, clinic.glasses_renewal_reminder_time, tzinfo=_clinic_timezone(clinic))
+                else:
+                    next_local = datetime.combine(local_now.date(), clinic.glasses_renewal_reminder_time, tzinfo=_clinic_timezone(clinic))
+                _complete_claim(
+                    row.pk, token, status=SMSOutboxMessage.Status.QUEUED,
+                    next_attempt_at=next_local.astimezone(timezone.get_current_timezone()),
+                    last_error=detail,
+                )
+                return "deferred"
+            if state == "suppress":
+                _complete_claim(
+                    row.pk, token, status=SMSOutboxMessage.Status.SUPPRESSED,
+                    suppressed_reason=detail,
+                )
+                return SMSOutboxMessage.Status.SUPPRESSED
+        else:
+            if not patient.sms_opt_in:
+                _complete_claim(
+                    row.pk, token, status=SMSOutboxMessage.Status.SUPPRESSED,
+                    suppressed_reason="Patient has not agreed to receive SMS messages.",
+                )
+                return SMSOutboxMessage.Status.SUPPRESSED
+            recipient = normalise_ghana_phone(patient.phone)
+            if not valid_ghana_phone(recipient):
+                _complete_claim(
+                    row.pk, token, status=SMSOutboxMessage.Status.SUPPRESSED,
+                    suppressed_reason="The patient's current phone number is not a valid Ghana number.",
+                )
+                return SMSOutboxMessage.Status.SUPPRESSED
+            if not clinic:
+                _complete_claim(
+                    row.pk, token, status=SMSOutboxMessage.Status.SUPPRESSED,
+                    suppressed_reason="The active clinic configuration is missing.",
+                )
+                return SMSOutboxMessage.Status.SUPPRESSED
+            message = (
+                f"Welcome to {clinic.name}. Your patient number is {patient.patient_number}. "
+                f"For appointments, call {clinic.phone}."
             )
-            return SMSOutboxMessage.Status.SUPPRESSED
-
-        message = (
-            f"Welcome to {clinic.name}. Your patient number is {patient.patient_number}. "
-            f"For appointments, call {clinic.phone}."
-        )
         changed = SMSOutboxMessage.objects.filter(
             pk=row.pk,
             status=SMSOutboxMessage.Status.SENDING,
@@ -271,7 +378,11 @@ def process_outbox_message(message_id):
             return None
         row.recipient = recipient
         row.message = message
-        sender = clinic.sms_sender_name or getattr(settings, "ARKESEL_SENDER_ID", "")
+        sender = (
+            clinic.sms_sender_name
+            or getattr(settings, "ARKESEL_SENDER_ID", "")
+            or getattr(settings, "ARKESSEL_SENDER_ID", "")
+        )
         try:
             result = send_sms(recipient=recipient, message=message, sender=sender)
         except Exception as exc:

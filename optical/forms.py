@@ -1,4 +1,5 @@
 from django import forms
+from django.forms import formset_factory
 from django.contrib.auth import get_user_model
 
 from accounts.forms import StyledFormMixin
@@ -140,8 +141,50 @@ class CollectionForm(StyledFormMixin, forms.ModelForm):
 
     class Meta:
         model = CollectionRecord
-        fields = ("collector_type", "collector_name", "collector_phone", "notes")
-        widgets = {"notes": forms.Textarea(attrs={"rows": 3})}
+        fields = ("collected_at", "collector_type", "collector_name", "collector_phone", "notes")
+        widgets = {
+            "collected_at": forms.DateTimeInput(format="%Y-%m-%dT%H:%M", attrs={"type": "datetime-local"}),
+            "notes": forms.Textarea(attrs={"rows": 3}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        from django.utils import timezone
+        self.fields["collected_at"].input_formats = ["%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M:%S%z"]
+        if not self.is_bound and not self.initial.get("collected_at"):
+            self.initial["collected_at"] = timezone.localtime().strftime("%Y-%m-%dT%H:%M")
+
+    def clean_collected_at(self):
+        from django.utils import timezone
+        value = self.cleaned_data["collected_at"]
+        if value > timezone.now():
+            raise forms.ValidationError("The handover time cannot be in the future.")
+        return value
+
+
+class CollectionLineForm(StyledFormMixin, forms.Form):
+    item_id = forms.IntegerField(widget=forms.HiddenInput)
+    quantity = forms.IntegerField(min_value=0, initial=0, label="Pairs in this handover")
+    fitting_notes = forms.CharField(required=False, widget=forms.Textarea(attrs={"rows": 2}), label="Fitting notes")
+
+
+CollectionLineFormSet = formset_factory(CollectionLineForm, extra=0)
+
+
+class CollectionDateCorrectionForm(StyledFormMixin, forms.Form):
+    corrected_collected_at = forms.DateTimeField(
+        label="Correct collection date and time",
+        input_formats=["%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M:%S%z"],
+        widget=forms.DateTimeInput(format="%Y-%m-%dT%H:%M", attrs={"type": "datetime-local"}),
+    )
+    reason = forms.CharField(min_length=5, max_length=1000, widget=forms.Textarea(attrs={"rows": 3}))
+
+    def clean_corrected_collected_at(self):
+        from django.utils import timezone
+        value = self.cleaned_data["corrected_collected_at"]
+        if value > timezone.now():
+            raise forms.ValidationError("A verified collection date cannot be in the future.")
+        return value
 
 
 class CancellationForm(StyledFormMixin, forms.Form):

@@ -71,11 +71,13 @@ Copy `.env.example` to `.env` and configure the selected values before starting 
 
 The project settings load the project-root `.env` by absolute path for both Django web processes and management commands. Host-exported variables take precedence over the file. The file is ignored by Git and must not be committed. Production deployments can instead configure variables through Docker Compose, systemd, or the deployment platform.
 
-Run the one-shot SMS recovery worker every five minutes. It uses the same Django settings and database as web workers; `--dry-run` only reads the eligible queue.
+Run the one-shot SMS recovery worker every five minutes. It uses the same Django settings and database as web workers; `--dry-run` only reads the eligible queue and reports counts without patient names or phone numbers. On this development host the checkout is `/Users/besitzer/Desktop/Work/hospital-booking` and its interpreter is `/Users/besitzer/Desktop/Work/hospital-booking/venv/bin/python`; production project, virtualenv, and log paths are not available from this workspace. Replace the three `/ABS/...` paths with the actual paths on the deployment host.
 
 ```cron
-*/5 * * * * cd /path/to/hospital-booking && /path/to/hospital-booking/venv/bin/python manage.py process_clinic_sms --batch-size 25
+*/5 * * * * /ABS/venv/bin/python /ABS/project/manage.py process_clinic_sms --batch-size 100 >> /ABS/logs/clinic-sms.log 2>&1
 ```
+
+Glasses renewal reminders are disabled by default. After confirming the clinic's reminder time and current patient consent/contact data, enable them on the active clinic configuration. The default policy sends once on the due date from 09:00 Africa/Accra. `glasses_renewal_catch_up_days` defaults to `0`; use `process_clinic_sms --dry-run` to review aggregate candidate volumes before configuring an explicit catch-up window. A missing historical handover date remains in the staff review worklist and is excluded from reminders until corrected with an audit reason.
 
 Reception can view masked communication history at `/communications/sms/`. An uncertain result must be checked in Arkesel history before a staff member marks it safe to retry.
 

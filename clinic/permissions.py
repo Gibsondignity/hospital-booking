@@ -19,12 +19,14 @@ NURSING = ["clinical.record_preconsult_observations"] + [f"clinical.{action}_{mo
 OPTICAL_READ = [
     "optical.view_opticalorder", "optical.view_opticalorderitem", "optical.view_opticalorderstatushistory",
     "optical.view_frame", "optical.view_lensproduct", "optical.view_lensfeature", "optical.view_collectionrecord",
+    "optical.view_collectionrecordline",
 ]
 OPTICAL_OPERATIONS = OPTICAL_READ + [
     "optical.add_opticalorder", "optical.change_opticalorder", "optical.add_opticalorderitem", "optical.change_opticalorderitem",
     "optical.delete_opticalorderitem", "optical.add_opticalorderstatushistory", "optical.add_qualitycheck", "optical.view_qualitycheck",
     "optical.add_collectionrecord", "optical.confirm_optical_order", "optical.manage_optical_production",
     "optical.perform_optical_quality_check", "optical.mark_optical_ready", "optical.collect_optical_order", "optical.cancel_optical_order",
+    "optical.correct_collection_date",
     "optical.view_inventorymovement", "optical.view_opticallab",
     "clinical.view_finalized_prescription", "patients.view_patient", "visits.view_visit",
 ]

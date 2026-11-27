@@ -5,6 +5,7 @@ from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
+from datetime import time
 
 from accounts.models import StaffRole
 
@@ -28,6 +29,9 @@ class ClinicConfiguration(models.Model):
     appointment_duration_minutes = models.PositiveSmallIntegerField(default=30)
     default_prescription_validity_days = models.PositiveSmallIntegerField(default=365)
     sms_sender_name = models.CharField(max_length=30, blank=True)
+    glasses_renewal_sms_enabled = models.BooleanField(default=False)
+    glasses_renewal_reminder_time = models.TimeField(default=time(9, 0))
+    glasses_renewal_catch_up_days = models.PositiveSmallIntegerField(default=0)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -118,6 +122,7 @@ class SMSOutboxMessage(models.Model):
 
     class Event(models.TextChoices):
         PATIENT_WELCOME = "patient_welcome", "Patient registration welcome"
+        GLASSES_RENEWAL = "glasses_renewal", "Glasses renewal reminder"
 
     class Status(models.TextChoices):
         QUEUED = "queued", "Queued"
@@ -129,6 +134,7 @@ class SMSOutboxMessage(models.Model):
         SUPPRESSED = "suppressed", "Suppressed"
 
     patient = models.ForeignKey("patients.Patient", on_delete=models.PROTECT, related_name="sms_messages")
+    renewal_due_date = models.DateField(null=True, blank=True, db_index=True)
     event = models.CharField(max_length=32, choices=Event.choices)
     event_key = models.CharField(max_length=100, unique=True)
     recipient = models.CharField(max_length=24, blank=True)

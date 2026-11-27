@@ -105,15 +105,23 @@ def patient_detail(request, pk):
             .order_by("-issued_at")[:20]
         )
     optical_orders = []
+    collection_records = []
     can_view_optical = request.user.has_perm("optical.view_opticalorder")
     if can_view_optical:
-        from optical.models import OpticalOrder
+        from optical.models import CollectionRecord, OpticalOrder
         optical_orders = (
             OpticalOrder.objects.filter(patient=patient)
             .select_related("prescription", "assigned_optician")
             .prefetch_related("items__frame", "items__lens_product")
             .order_by("-order_date", "-created_at")[:20]
         )
+        if request.user.has_perm("optical.view_collectionrecord"):
+            collection_records = (
+                CollectionRecord.objects.filter(patient=patient)
+                .select_related("order", "handed_over_by")
+                .prefetch_related("lines", "date_corrections__corrected_by")
+                .order_by("-collected_at", "-pk")[:30]
+            )
     context = {
         "patient": patient,
         "visits": visits,
@@ -129,6 +137,7 @@ def patient_detail(request, pk):
         "can_view_prescriptions": can_view_prescriptions,
         "can_view_optical": can_view_optical,
         "optical_orders": optical_orders,
+        "collection_records": collection_records,
         "active_tab": request.GET.get("tab", "overview"),
     }
     return render(request, "patients/detail.html", context)
