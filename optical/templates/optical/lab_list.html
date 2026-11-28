@@ -1,1 +1,74 @@
-{% extends "dashboard/base.html" %}{% block extra_head %}{% include "optical/_head.html" %}{% endblock %}{% block page_title %}Optical laboratories{% endblock %}{% block page_subtitle %}<p class="topbar-subtitle">Maintain a simple reusable catalogue of external production partners.</p>{% endblock %}{% block content %}{% include "optical/_nav.html" %}<section class="panel table-panel"><div class="toolbar"><div class="toolbar-copy"><h2>Laboratory catalogue</h2><p>Contact details used by externally produced optical orders.</p></div>{% if perms.optical.add_opticallab %}<a data-modal-trigger hx-get="{% url 'optical:lab_create' %}" hx-target="#clinic-modal-content" hx-swap="innerHTML" class="btn btn-primary" href="{% url 'optical:lab_create' %}">Add laboratory</a>{% endif %}</div><div class="table-wrap"><table class="data-table"><thead><tr><th>Name</th><th>Contact</th><th>Phone</th><th>Email</th><th>Address</th><th>Status</th></tr></thead><tbody>{% for lab in labs %}<tr><td><strong>{{ lab.name }}</strong></td><td>{{ lab.contact_person|default:"—" }}</td><td>{{ lab.phone|default:"—" }}</td><td>{{ lab.email|default:"—" }}</td><td>{{ lab.address|default:"—" }}</td><td><span class="badge {% if lab.is_active %}completed{% else %}cancelled{% endif %}">{% if lab.is_active %}Active{% else %}Inactive{% endif %}</span></td></tr>{% empty %}<tr><td colspan="6" class="table-empty-cell"><div class="empty-state"><strong>No optical laboratories</strong><p>In-house production remains available without a lab record.</p></div></td></tr>{% endfor %}</tbody></table></div></section>{% endblock %}
+{% extends "dashboard/base.html" %}
+{% block extra_head %}{% include "optical/_head.html" %}{% endblock %}
+{% block title %}Optical laboratories{% endblock %}
+{% block breadcrumb_current %}Laboratories{% endblock %}
+{% block page_title %}Optical laboratories{% endblock %}
+{% block page_subtitle %}<p class="topbar-subtitle">Maintain external production partners.</p>{% endblock %}
+{% block page_actions %}
+  {% if perms.optical.add_opticallab %}
+    <a data-modal-trigger data-modal-size="md" hx-get="{% url 'optical:lab_create' %}" hx-target="#clinic-modal-content" hx-swap="innerHTML" class="btn btn-primary" href="{% url 'optical:lab_create' %}">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>
+      <span>Add laboratory</span>
+    </a>
+  {% endif %}
+{% endblock %}
+
+{% block content %}
+  {% include "optical/_nav.html" %}
+  <section class="panel table-panel">
+    <div class="register-head">
+      <div class="register-title-group">
+        <h2 class="panel-title">Laboratory catalogue</h2>
+        <span class="register-count">{{ labs|length }} laborator{{ labs|length|pluralize:"y,ies" }}</span>
+      </div>
+      <div class="register-tools">
+        <button class="btn btn-secondary btn-sm filter-collapse-btn" type="button" data-filter-toggle aria-expanded="{% if query or selected_status %}true{% else %}false{% endif %}" aria-controls="lab-filter-strip">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg>
+          <span>Filters</span>
+        </button>
+      </div>
+    </div>
+    <form method="get" action="{% url 'optical:lab_list' %}" class="filter-strip{% if query or selected_status %} is-open{% endif %}" id="lab-filter-strip" role="search">
+      <div class="filter-grid">
+        <div class="filter-field filter-search-col">
+          <label for="lab-q">Search laboratories</label>
+          <input id="lab-q" type="search" name="q" value="{{ query }}" placeholder="Name, contact person, phone, or email">
+        </div>
+        <div class="filter-field">
+          <label for="lab-status">Status</label>
+          <select id="lab-status" name="status">
+            <option value="">All statuses</option>
+            <option value="active" {% if selected_status == 'active' %}selected{% endif %}>Active</option>
+            <option value="inactive" {% if selected_status == 'inactive' %}selected{% endif %}>Inactive</option>
+          </select>
+        </div>
+      </div>
+      <div class="filter-actions">
+        <button class="btn btn-primary" type="submit">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg>
+          <span>Apply filters</span>
+        </button>
+        <a class="btn btn-secondary" href="{% url 'optical:lab_list' %}">Clear</a>
+      </div>
+    </form>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Name</th><th>Contact</th><th>Phone</th><th>Email</th><th>Address</th><th>Status</th></tr></thead>
+        <tbody>
+          {% for lab in labs %}
+            <tr>
+              <td><strong>{{ lab.name }}</strong></td>
+              <td>{{ lab.contact_person|default:"—" }}</td>
+              <td>{{ lab.phone|default:"—" }}</td>
+              <td>{{ lab.email|default:"—" }}</td>
+              <td>{{ lab.address|default:"—" }}</td>
+              <td><span class="badge {% if lab.is_active %}completed{% else %}cancelled{% endif %}">{% if lab.is_active %}Active{% else %}Inactive{% endif %}</span></td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="6" class="table-empty-cell"><div class="empty-state"><strong>No optical laboratories</strong><p>In-house production remains available without a lab record.</p></div></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endblock %}

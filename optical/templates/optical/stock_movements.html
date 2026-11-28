@@ -1,1 +1,76 @@
-{% extends "dashboard/base.html" %}{% block extra_head %}{% include "optical/_head.html" %}{% endblock %}{% block page_title %}Stock movements{% endblock %}{% block page_subtitle %}<p class="topbar-subtitle">Trace every frame quantity change and its operational source.</p>{% endblock %}{% block content %}{% include "optical/_nav.html" %}<section class="panel table-panel"><div class="toolbar"><div class="toolbar-copy"><h2>Inventory trail</h2><p>Positive quantities add stock; negative quantities remove stock.</p></div>{% if perms.optical.adjust_frame_stock %}<a data-modal-trigger hx-get="{% url 'optical:stock_adjust' %}" hx-target="#clinic-modal-content" hx-swap="innerHTML" class="btn btn-primary" href="{% url 'optical:stock_adjust' %}">Record movement</a>{% endif %}</div><div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Frame</th><th>Movement</th><th>Quantity</th><th>Order</th><th>User</th><th>Reason</th></tr></thead><tbody>{% for movement in movements %}<tr><td>{{ movement.timestamp|date:"d M Y H:i" }}</td><td><div class="patient-cell"><strong>{{ movement.frame.sku }}</strong><span>{{ movement.frame.brand }} {{ movement.frame.name }}</span></div></td><td>{{ movement.get_movement_type_display }}</td><td class="numeric {% if movement.quantity < 0 %}stock-out{% endif %}">{{ movement.quantity|stringformat:"+d" }}</td><td>{% if movement.order %}<a href="{% url 'optical:order_detail' movement.order.pk %}">{{ movement.order.order_number }}</a>{% else %}—{% endif %}</td><td>{{ movement.user }}</td><td>{{ movement.notes|default:"—" }}</td></tr>{% empty %}<tr><td colspan="7" class="table-empty-cell"><div class="empty-state"><strong>No stock movements</strong><p>Opening stock and subsequent changes will appear here.</p></div></td></tr>{% endfor %}</tbody></table></div></section>{% endblock %}
+{% extends "dashboard/base.html" %}
+{% block extra_head %}{% include "optical/_head.html" %}{% endblock %}
+{% block title %}Stock movements{% endblock %}
+{% block breadcrumb_current %}Stock movements{% endblock %}
+{% block page_title %}Stock movements{% endblock %}
+{% block page_subtitle %}<p class="topbar-subtitle">Trace every frame quantity change and its operational source.</p>{% endblock %}
+{% block page_actions %}
+  {% if perms.optical.adjust_frame_stock %}
+    <a data-modal-trigger data-modal-size="md" hx-get="{% url 'optical:stock_adjust' %}" hx-target="#clinic-modal-content" hx-swap="innerHTML" class="btn btn-primary" href="{% url 'optical:stock_adjust' %}">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>
+      <span>Record movement</span>
+    </a>
+  {% endif %}
+{% endblock %}
+
+{% block content %}
+  {% include "optical/_nav.html" %}
+  <section class="panel table-panel">
+    <div class="register-head">
+      <div class="register-title-group">
+        <h2 class="panel-title">Inventory trail</h2>
+        <span class="register-count">{{ movements|length }} movement{{ movements|length|pluralize }}</span>
+      </div>
+      <div class="register-tools">
+        <button class="btn btn-secondary btn-sm filter-collapse-btn" type="button" data-filter-toggle aria-expanded="{% if query or selected_type %}true{% else %}false{% endif %}" aria-controls="movements-filter-strip">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg>
+          <span>Filters</span>
+        </button>
+      </div>
+    </div>
+    <form method="get" action="{% url 'optical:stock_movements' %}" class="filter-strip{% if query or selected_type %} is-open{% endif %}" id="movements-filter-strip" role="search">
+      <div class="filter-grid">
+        <div class="filter-field filter-search-col">
+          <label for="movements-q">Search movements</label>
+          <input id="movements-q" type="search" name="q" value="{{ query }}" placeholder="SKU, frame, order number, or reason">
+        </div>
+        <div class="filter-field">
+          <label for="movements-type">Movement type</label>
+          <select id="movements-type" name="movement_type">
+            <option value="">All types</option>
+            {% for value,label in movement_type_choices %}
+              <option value="{{ value }}" {% if selected_type == value %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+      <div class="filter-actions">
+        <button class="btn btn-primary" type="submit">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg>
+          <span>Apply filters</span>
+        </button>
+        <a class="btn btn-secondary" href="{% url 'optical:stock_movements' %}">Clear</a>
+      </div>
+    </form>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Date</th><th>Frame</th><th>Movement</th><th>Quantity</th><th>Order</th><th>User</th><th>Reason</th></tr></thead>
+        <tbody>
+          {% for movement in movements %}
+            <tr>
+              <td>{{ movement.timestamp|date:"d M Y H:i" }}</td>
+              <td><div class="patient-cell"><strong>{{ movement.frame.sku }}</strong><span>{{ movement.frame.brand }} {{ movement.frame.name }}</span></div></td>
+              <td>{{ movement.get_movement_type_display }}</td>
+              <td class="numeric {% if movement.quantity < 0 %}stock-out{% endif %}">{{ movement.quantity|stringformat:"+d" }}</td>
+              <td>{% if movement.order %}<a class="record-id" href="{% url 'optical:order_detail' movement.order.pk %}">{{ movement.order.order_number }}</a>{% else %}—{% endif %}</td>
+              <td>{{ movement.user }}</td>
+              <td>{{ movement.notes|default:"—" }}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="7" class="table-empty-cell"><div class="empty-state compact"><strong>No stock movements</strong><p>Opening stock and subsequent changes will appear here.</p></div></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endblock %}

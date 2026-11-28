@@ -1,14 +1,109 @@
-{% extends "dashboard/base.html" %}{% load static %}
+{% extends "dashboard/base.html" %}
+{% load static %}
 {% block extra_head %}<link rel="stylesheet" href="{% static 'clinical/clinical.css' %}">{% endblock %}
+{% block title %}Consultations{% endblock %}
+{% block breadcrumb_current %}Consultations{% endblock %}
 {% block page_title %}Consultations{% endblock %}
 {% block page_subtitle %}<p class="topbar-subtitle">Start, continue, and review patient consultations.</p>{% endblock %}
+
 {% block content %}
 <section class="panel table-panel clinical-register">
-  <div class="toolbar"><div class="toolbar-copy"><h2>Consultation register</h2><p>Search by patient, patient number, or visit number.</p></div><button type="button" class="btn btn-secondary" data-modal-template="#consultation-filter-modal" aria-haspopup="dialog">Search &amp; filter</button></div>
-  <template id="consultation-filter-modal"><section class="modal-panel" role="document" aria-labelledby="clinic-modal-title"><header class="modal-heading"><h2 id="clinic-modal-title">Search consultations</h2><button class="icon-button modal-close" type="button" data-modal-close aria-label="Close dialog">×</button></header><div class="modal-body"><form method="get" class="register-filters" data-modal-form><label>Search<input type="search" name="q" value="{{ query }}" placeholder="Patient, record, or visit"></label><label>Status<select name="status"><option value="">All statuses</option><option value="waiting" {% if selected_status == 'waiting' %}selected{% endif %}>Waiting</option>{% for value,label in examination_statuses %}<option value="{{ value }}" {% if selected_status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label><label>Practitioner<select name="practitioner"><option value="">All practitioners</option>{% for person in practitioners %}<option value="{{ person.pk }}" {% if selected_practitioner == person.pk|stringformat:'s' %}selected{% endif %}>{{ person.get_full_name|default:person.username }}</option>{% endfor %}</select></label><label>From<input type="date" name="date_from" value="{{ date_from }}"></label><label>To<input type="date" name="date_to" value="{{ date_to }}"></label><input type="hidden" name="page" value="{{ page_obj.number }}"><div class="form-actions"><a class="btn" href="{% url 'clinical:consultation_list' %}">Clear</a><button class="btn btn-secondary" type="button" data-modal-close>Cancel</button><button class="btn btn-primary" type="submit">Apply filters</button></div></form></div></section></template>
-  <div class="table-wrap"><table class="data-table"><thead><tr><th>Date / time</th><th>Patient</th><th>Visit</th><th>Practitioner</th><th>Status</th><th></th></tr></thead><tbody>
-    {% for visit in page_obj %}<tr><td>{{ visit.checked_in_at|date:"d M Y" }}<span class="cell-secondary">{{ visit.checked_in_at|time:"H:i" }}</span></td><td><div class="patient-cell"><a href="{{ visit.patient.get_absolute_url }}">{{ visit.patient.full_name }}</a><span>{{ visit.patient.patient_number }}</span></div></td><td><span class="record-id">{{ visit.visit_number }}</span></td><td>{% if visit.clinical_examination %}{{ visit.clinical_examination.practitioner.get_full_name|default:visit.clinical_examination.practitioner.username }}{% elif visit.practitioner %}{{ visit.practitioner.get_full_name|default:visit.practitioner.username }}{% else %}Unassigned{% endif %}</td><td>{% if visit.clinical_examination %}<span class="badge {{ visit.clinical_examination.status }}">{{ visit.clinical_examination.get_status_display }}</span>{% else %}<span class="badge {{ visit.status }}">{{ visit.get_status_display }}</span>{% endif %}</td><td><div class="table-actions">{% if visit.clinical_examination %}{% if visit.clinical_examination.status == 'finalized' %}<a class="btn btn-secondary btn-sm" href="{% url 'clinical:examination_detail' visit.clinical_examination.pk %}">View</a>{% elif visit.clinical_examination.practitioner_id == user.pk or user.is_clinic_administrator %}<a class="btn btn-primary btn-sm" href="{% url 'clinical:consultation' visit.pk %}">Continue</a>{% endif %}{% elif user.is_clinician and visit.status == 'waiting' %}<form method="post" action="{% url 'clinical:consultation_start' visit.pk %}">{% csrf_token %}<button class="btn btn-primary btn-sm" type="submit">Start</button></form>{% endif %}</div></td></tr>
-    {% empty %}<tr><td colspan="6" class="table-empty-cell"><div class="empty-state"><strong>No consultations found</strong><p>Adjust the filters or start an eligible patient from the waiting queue.</p></div></td></tr>{% endfor %}
-  </tbody></table></div>{% include "shared/pagination.html" %}
+  <div class="register-head">
+    <div class="register-title-group">
+      <h2 class="panel-title">Consultation register</h2>
+      <span class="register-count">{{ page_obj.paginator.count }} matching consultation{{ page_obj.paginator.count|pluralize }}</span>
+    </div>
+    <div class="register-tools">
+      <button class="btn btn-secondary btn-sm filter-collapse-btn" type="button" data-filter-toggle aria-expanded="{% if query or selected_status or selected_practitioner or date_from or date_to %}true{% else %}false{% endif %}" aria-controls="consultation-filter-strip">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg>
+        <span>Filters</span>
+      </button>
+    </div>
+  </div>
+
+  <form method="get" action="{% url 'clinical:consultation_list' %}" class="filter-strip{% if query or selected_status or selected_practitioner or date_from or date_to %} is-open{% endif %}" id="consultation-filter-strip" role="search">
+    <div class="filter-grid">
+      <div class="filter-field filter-search-col">
+        <label for="consult-q">Search consultation</label>
+        <input id="consult-q" type="search" name="q" value="{{ query }}" placeholder="Patient, patient number, or visit number">
+      </div>
+      <div class="filter-field">
+        <label for="consult-status">Status</label>
+        <select id="consult-status" name="status">
+          <option value="">All statuses</option>
+          <option value="waiting" {% if selected_status == 'waiting' %}selected{% endif %}>Waiting</option>
+          {% for value,label in examination_statuses %}
+            <option value="{{ value }}" {% if selected_status == value %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="filter-field">
+        <label for="consult-practitioner">Practitioner</label>
+        <select id="consult-practitioner" name="practitioner">
+          <option value="">All practitioners</option>
+          {% for person in practitioners %}
+            <option value="{{ person.pk }}" {% if selected_practitioner == person.pk|stringformat:'s' %}selected{% endif %}>{{ person.get_full_name|default:person.username }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="filter-field">
+        <label for="consult-from">From</label>
+        <input id="consult-from" type="date" name="date_from" value="{{ date_from }}">
+      </div>
+      <div class="filter-field">
+        <label for="consult-to">To</label>
+        <input id="consult-to" type="date" name="date_to" value="{{ date_to }}">
+      </div>
+    </div>
+    <div class="filter-actions">
+      <button type="submit" class="btn btn-primary">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg>
+        <span>Apply filters</span>
+      </button>
+      <a class="btn btn-secondary" href="{% url 'clinical:consultation_list' %}">Clear</a>
+    </div>
+  </form>
+
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Date / time</th>
+          <th>Patient</th>
+          <th>Visit</th>
+          <th>Practitioner</th>
+          <th>Status</th>
+          <th class="numeric">Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for visit in page_obj %}
+          <tr>
+            <td><strong>{{ visit.checked_in_at|date:"d M Y" }}</strong><span class="cell-secondary">{{ visit.checked_in_at|time:"H:i" }}</span></td>
+            <td><div class="patient-cell"><a href="{{ visit.patient.get_absolute_url }}">{{ visit.patient.full_name }}</a><span>{{ visit.patient.patient_number }}</span></div></td>
+            <td><span class="record-id">{{ visit.visit_number }}</span></td>
+            <td>{% if visit.clinical_examination %}{{ visit.clinical_examination.practitioner.get_full_name|default:visit.clinical_examination.practitioner.username }}{% elif visit.practitioner %}{{ visit.practitioner.get_full_name|default:visit.practitioner.username }}{% else %}Unassigned{% endif %}</td>
+            <td>{% if visit.clinical_examination %}<span class="badge {{ visit.clinical_examination.status }}">{{ visit.clinical_examination.get_status_display }}</span>{% else %}<span class="badge {{ visit.status }}">{{ visit.get_status_display }}</span>{% endif %}</td>
+            <td class="numeric">
+              <div class="table-actions">
+                {% if visit.clinical_examination %}
+                  {% if visit.clinical_examination.status == 'finalized' %}
+                    <a class="btn btn-secondary btn-sm" href="{% url 'clinical:examination_detail' visit.clinical_examination.pk %}">View</a>
+                  {% elif visit.clinical_examination.practitioner_id == user.pk or user.is_clinic_administrator %}
+                    <a class="btn btn-primary btn-sm" href="{% url 'clinical:consultation' visit.pk %}">Continue</a>
+                  {% endif %}
+                {% elif user.is_clinician and visit.status == 'waiting' %}
+                  <form method="post" action="{% url 'clinical:consultation_start' visit.pk %}">{% csrf_token %}<button class="btn btn-primary btn-sm" type="submit">Start</button></form>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6" class="table-empty-cell"><div class="empty-state"><strong>No consultations found</strong><p>Adjust the filters or start an eligible patient from the waiting queue.</p></div></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "shared/pagination.html" %}
 </section>
 {% endblock %}

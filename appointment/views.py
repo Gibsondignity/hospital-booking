@@ -4,6 +4,7 @@ from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils.dateparse import parse_date
 from django.utils import timezone
 from django.views.decorators.http import require_POST
@@ -23,18 +24,44 @@ from .models import Appointment, AppointmentRequest
 
 @clinic_permission_required("appointment.view_appointment")
 def appointment_list(request):
-    status = request.GET.get("status", "")
-    date = request.GET.get("date", "")
+    query = request.GET.get("q", "").strip()
+    status = request.GET.get("status", "").strip()
+    date = request.GET.get("date", "").strip()
+    sort = request.GET.get("sort", "soonest").strip()
     appointments = Appointment.objects.select_related("patient", "practitioner")
+    if query:
+        appointments = appointments.filter(
+            Q(reference__icontains=query)
+            | Q(patient__first_name__icontains=query)
+            | Q(patient__last_name__icontains=query)
+            | Q(patient__patient_number__icontains=query)
+            | Q(patient__phone__icontains=query)
+        )
     if status in Appointment.Status.values:
         appointments = appointments.filter(status=status)
     selected_date = parse_date(date) if date else None
     if selected_date:
         appointments = appointments.filter(appointment_date=selected_date)
+    if sort == "newest":
+        appointments = appointments.order_by("-appointment_date", "-appointment_time", "-pk")
+    elif sort == "oldest":
+        appointments = appointments.order_by("appointment_date", "appointment_time", "pk")
+    else:
+        sort = "soonest"
+        appointments = appointments.order_by("-appointment_date", "appointment_time", "pk")
     page = Paginator(appointments, 20).get_page(request.GET.get("page"))
     filters = request.GET.copy()
     filters.pop("page", None)
-    return render(request, "appointment/list.html", {"page_obj": page, "status_choices": Appointment.Status.choices, "selected_status": status if status in Appointment.Status.values else "", "selected_date": selected_date.isoformat() if selected_date else "", "pagination_query": filters.urlencode(), "today": timezone.localdate()})
+    return render(request, "appointment/list.html", {
+        "page_obj": page,
+        "query": query,
+        "status_choices": Appointment.Status.choices,
+        "selected_status": status if status in Appointment.Status.values else "",
+        "selected_date": selected_date.isoformat() if selected_date else "",
+        "selected_sort": sort,
+        "pagination_query": filters.urlencode(),
+        "today": timezone.localdate(),
+    })
 
 
 @clinic_permission_required("appointment.add_appointment")
@@ -190,10 +217,12 @@ def appointment_request_register_patient(request, pk):
             locked_request.save(update_fields=["matched_patient", "patient_match", "status", "handled_by", "updated_at"])
             log_event(actor=request.user, action="appointment_request.patient_registered", resource=locked_request, metadata={"patient_number": patient.patient_number})
         messages.success(request, f"Patient {patient.patient_number} registered and linked. Review availability to confirm the appointment.")
-        return redirect("appointment:request_detail", pk=pk)
-    return render(request, "appointment/request_register_patient.html", {
+        return form_saved_response(request, reverse("appointment:request_detail", kwargs={"pk": pk}))
+    return render_dashboard_form(request, "appointment/request_register_patient.html", {
         "appointment_request": appointment_request,
         "form": form,
+        "page_title": "Register patient from request",
+        "modal_size": "lg",
         "duplicate_candidates": getattr(form, "duplicate_candidates", []),
         "shared_phone_matches": _request_patient_matches(appointment_request)[1],
     })

@@ -2,6 +2,8 @@
 {% load static %}
 {% block extra_head %}<link rel="stylesheet" href="{% static 'clinical/clinical.css' %}">{% endblock %}
 
+{% block title %}{{ page_title }} · {{ patient.full_name }}{% endblock %}
+{% block breadcrumb_current %}{{ page_title }}{% endblock %}
 {% block page_title %}{{ page_title }} · {{ patient.full_name }}{% endblock %}
 {% block content %}
 {% if not modal_request %}<section class="panel" style="padding:0;overflow:hidden;margin-bottom:16px">
@@ -90,7 +92,7 @@
           <div><label>Family ocular history</label>{{ history_form.family_ocular_history }}</div>
           <div class="full"><label>Additional history</label>{{ history_form.additional_history }}</div>
         </div>
-        <div class="actions">{% if can_edit %}<button type="submit" class="btn btn-primary">Save history</button>{% endif %}</div>
+        <div class="actions">{% if modal_request %}<button class="btn btn-cancel" type="button" data-modal-close>Cancel</button>{% endif %}{% if can_edit %}<button type="submit" class="btn btn-primary">Save history</button>{% endif %}</div>
       </form>{% else %}{% include "clinical/_section_summary.html" with section_slug="history" section_title="Complaint & history" summary_fields=section_summaries.history %}{% endif %}
     </section>
   </div>
@@ -114,7 +116,7 @@
         </table>
         </div>
         <div style="margin-top:12px"><label>Notes</label>{{ visual_acuity_form.notes }}</div>
-        <div class="actions">{% if can_edit_observations %}<button type="submit" class="btn btn-primary">Save visual acuity</button>{% endif %}</div>
+        <div class="actions">{% if modal_request %}<button class="btn btn-cancel" type="button" data-modal-close>Cancel</button>{% endif %}{% if can_edit_observations %}<button type="submit" class="btn btn-primary">Save visual acuity</button>{% endif %}</div>
       </form>{% else %}{% include "clinical/_section_summary.html" with section_slug="visual_acuity" section_title="Visual acuity" summary_fields=section_summaries.visual_acuity %}{% endif %}
     </section>
   </div>
@@ -140,7 +142,7 @@
         </table>
         </div>
         <div style="margin-top:12px"><label>Notes</label>{{ refraction_objective_form.notes }}</div>
-        <div class="actions">{% if can_edit %}<button type="submit" class="btn btn-primary">Save objective refraction</button>{% endif %}</div>
+        <div class="actions">{% if modal_request %}<button class="btn btn-cancel" type="button" data-modal-close>Cancel</button>{% endif %}{% if can_edit %}<button type="submit" class="btn btn-primary">Save objective refraction</button>{% endif %}</div>
       </form>{% else %}{% include "clinical/_section_summary.html" with section_slug="refraction_objective" section_title="Objective refraction" summary_fields=section_summaries.refraction_objective %}{% endif %}
     </section>
     <section class="panel" style="margin-top:16px">
@@ -161,7 +163,7 @@
         </table>
         </div>
         <div style="margin-top:12px"><label>Notes</label>{{ refraction_subjective_form.notes }}</div>
-        <div class="actions">{% if can_edit %}<button type="submit" class="btn btn-primary">Save subjective refraction</button>{% endif %}</div>
+        <div class="actions">{% if modal_request %}<button class="btn btn-cancel" type="button" data-modal-close>Cancel</button>{% endif %}{% if can_edit %}<button type="submit" class="btn btn-primary">Save subjective refraction</button>{% endif %}</div>
       </form>{% else %}{% include "clinical/_section_summary.html" with section_slug="refraction_subjective" section_title="Final refraction" summary_fields=section_summaries.refraction_subjective %}{% endif %}
     </section>
   </div>
@@ -203,7 +205,7 @@
           <div><label>OS K2</label>{{ measurements_form.os_k2 }}</div>
           <div><label>OS K2 axis</label>{{ measurements_form.os_k2_axis }}</div>
         </div>
-        <div class="actions">{% if can_edit_observations %}<button type="submit" class="btn btn-primary">Save measurements</button>{% endif %}</div>
+        <div class="actions">{% if modal_request %}<button class="btn btn-cancel" type="button" data-modal-close>Cancel</button>{% endif %}{% if can_edit_observations %}<button type="submit" class="btn btn-primary">Save measurements</button>{% endif %}</div>
       </form>{% else %}{% include "clinical/_section_summary.html" with section_slug="measurements" section_title="Measurements & IOP" summary_fields=section_summaries.measurements %}{% endif %}
     </section>
   </div>
@@ -235,7 +237,7 @@
             <div><label>Vitreous</label>{{ findings_od_form.vitreous }}</div>
             <div class="full"><label>Other fundus findings</label>{{ findings_od_form.fundus_notes }}</div>
           </div>
-          <div class="actions">{% if can_edit %}<button type="submit" class="btn btn-primary">Save OD findings</button>{% endif %}</div>
+          <div class="actions">{% if modal_request %}<button class="btn btn-cancel" type="button" data-modal-close>Cancel</button>{% endif %}{% if can_edit %}<button type="submit" class="btn btn-primary">Save OD findings</button>{% endif %}</div>
         </form>{% else %}{% include "clinical/_section_summary.html" with section_slug="findings_od" section_title="OD eye findings" summary_fields=section_summaries.findings_od %}{% endif %}
       </section>
       <section class="panel">
@@ -261,7 +263,7 @@
             <div><label>Vitreous</label>{{ findings_os_form.vitreous }}</div>
             <div class="full"><label>Other fundus findings</label>{{ findings_os_form.fundus_notes }}</div>
           </div>
-          <div class="actions">{% if can_edit %}<button type="submit" class="btn btn-primary">Save OS findings</button>{% endif %}</div>
+          <div class="actions">{% if modal_request %}<button class="btn btn-cancel" type="button" data-modal-close>Cancel</button>{% endif %}{% if can_edit %}<button type="submit" class="btn btn-primary">Save OS findings</button>{% endif %}</div>
         </form>{% else %}{% include "clinical/_section_summary.html" with section_slug="findings_os" section_title="OS eye findings" summary_fields=section_summaries.findings_os %}{% endif %}
       </section>
     </div>
@@ -279,7 +281,7 @@
           <div class="full"><label>{{ diagnosis_form.notes.label }}</label>{{ diagnosis_form.notes }}</div>
           <div><label>{{ diagnosis_form.is_primary }} {{ diagnosis_form.is_primary.label }}</label></div>
         </div>
-        <div class="actions"><button type="submit" class="btn btn-primary">Add diagnosis</button></div>
+        <div class="actions">{% if modal_request %}<button class="btn btn-cancel" type="button" data-modal-close>Cancel</button>{% endif %}<button type="submit" class="btn btn-primary">Add diagnosis</button></div>
       </form>
       {% else %}
       {% if diagnoses %}
@@ -326,7 +328,7 @@
           <div class="full"><label>Reason</label>{{ assessment_form.referral_reason }}</div>
           <div class="full"><label>Notes</label>{{ assessment_form.referral_notes }}</div>
         </div>
-        <div class="actions">{% if can_edit %}<button type="submit" class="btn btn-primary">Save assessment</button>{% endif %}</div>
+        <div class="actions">{% if modal_request %}<button class="btn btn-cancel" type="button" data-modal-close>Cancel</button>{% endif %}{% if can_edit %}<button type="submit" class="btn btn-primary">Save assessment</button>{% endif %}</div>
       </form>{% else %}{% include "clinical/_section_summary.html" with section_slug="assessment" section_title="Assessment & clinical notes" summary_fields=section_summaries.assessment %}{% endif %}
     </section>
   </div>
@@ -387,7 +389,7 @@
         {% if prescription_form.valid_until.value %}
         <p class="muted" style="margin-top:8px;font-size:12px">Default validity applied: expires {{ prescription_form.valid_until.value|date:"d M Y" }} (based on clinic configuration).</p>
         {% endif %}
-        <div class="actions">{% if can_edit %}<button type="submit" class="btn btn-primary">Save prescription</button>{% endif %}</div>
+        <div class="actions">{% if modal_request %}<button class="btn btn-cancel" type="button" data-modal-close>Cancel</button>{% endif %}{% if can_edit %}<button type="submit" class="btn btn-primary">Save prescription</button>{% endif %}</div>
       </form>{% else %}{% include "clinical/_section_summary.html" with section_slug="prescription" section_title="Eyeglass prescription" summary_fields=section_summaries.prescription %}{% endif %}
     </section>
   </div>
@@ -404,7 +406,7 @@
           <div><label>Reason</label>{{ follow_up_form.reason }}</div>
           <div class="full"><label>Notes</label>{{ follow_up_form.notes }}</div>
         </div>
-        <div class="actions">{% if can_edit %}<button type="submit" class="btn btn-primary">Save follow-up</button>{% endif %}</div>
+        <div class="actions">{% if modal_request %}<button class="btn btn-cancel" type="button" data-modal-close>Cancel</button>{% endif %}{% if can_edit %}<button type="submit" class="btn btn-primary">Save follow-up</button>{% endif %}</div>
       </form>{% else %}{% include "clinical/_section_summary.html" with section_slug="follow_up" section_title="Follow-up recommendation" summary_fields=section_summaries.follow_up %}{% endif %}
       {% if not modal_section and follow_up.required and follow_up.due_date and can_edit %}
       <form method="post" action="{% url 'clinical:consultation' visit.pk %}" data-confirm-submit data-confirm-title="Create appointment" data-confirm-message="Create an appointment using this saved follow-up?">{% csrf_token %}<input type="hidden" name="section" value="create_follow_up_appointment"><button type="submit" class="btn">Create appointment from follow-up</button></form>

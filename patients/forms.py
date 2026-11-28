@@ -27,7 +27,7 @@ class PatientForm(StyledFormMixin, forms.ModelForm):
     class Meta:
         model = Patient
         fields = ("first_name", "middle_name", "last_name", "date_of_birth", "gender", "phone", "alternative_phone", "email", "sms_opt_in", "national_id", "occupation", "photograph", "address", "city", "region", "emergency_contact_name", "emergency_contact_relationship", "emergency_contact_phone")
-        widgets = {"date_of_birth": forms.DateInput(attrs={"type": "date"})}
+        widgets = {"date_of_birth": forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"})}
 
     def clean(self):
         cleaned_data = super().clean()

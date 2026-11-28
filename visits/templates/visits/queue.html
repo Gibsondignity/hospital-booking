@@ -1,27 +1,108 @@
 {% extends "dashboard/base.html" %}
+{% block title %}Today's waiting queue{% endblock %}
+{% block breadcrumb_current %}Waiting queue{% endblock %}
 {% block page_title %}Today's waiting queue{% endblock %}
 {% block page_subtitle %}<p class="topbar-subtitle">Monitor arrivals and move each patient into the appropriate stage of care.</p>{% endblock %}
+{% block page_actions %}
+  {% if perms.visits.add_visit %}
+    <a class="btn btn-primary" data-modal-trigger data-modal-size="md" hx-get="{% url 'visits:walk_in' %}" hx-target="#clinic-modal-content" hx-swap="innerHTML" href="{% url 'visits:walk_in' %}">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>
+      <span>Register walk-in</span>
+    </a>
+  {% endif %}
+{% endblock %}
+
 {% block content %}
 <section class="panel table-panel">
-  <div class="toolbar"><div class="toolbar-copy"><h2 class="panel-title">Live queue</h2><p>Waiting and active consultations for today.</p></div>{% if perms.visits.add_visit %}<a class="btn btn-primary" data-modal-trigger hx-get="{% url 'visits:walk_in' %}" hx-target="#clinic-modal-content" hx-swap="innerHTML" href="{% url 'visits:walk_in' %}">Register walk-in</a>{% endif %}</div>
-  <div class="table-wrap"><table class="data-table"><thead><tr><th>Patient</th><th>Arrival</th><th>Wait</th><th>Appointment</th><th>Practitioner</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>
-    {% for visit in visits %}<tr>
-      <td><div class="patient-cell"><a href="{{ visit.patient.get_absolute_url }}">{{ visit.patient.full_name }}</a><span>{{ visit.patient.patient_number }}</span></div></td><td><strong>{{ visit.checked_in_at|time:"H:i" }}</strong></td><td>{{ visit.checked_in_at|timesince }}</td>
-      <td>{% if visit.appointment %}{{ visit.appointment.reference }} · {{ visit.appointment.appointment_time|time:"H:i" }}{% else %}Walk-in{% endif %}</td>
-      <td>{{ visit.practitioner|default:"Unassigned" }}</td><td><span class="badge {{ visit.status }}">{{ visit.get_status_display }}</span></td>
-      <td><div class="table-actions">
-        {% if user.is_clinician %}
-          {% if not visit.practitioner_id or visit.practitioner_id == user.pk %}
-            {% if visit.status == 'waiting' %}<form method="post" action="{% url 'clinical:consultation_start' visit.pk %}">{% csrf_token %}<button class="btn btn-primary btn-sm" type="submit">{% if visit.clinical_examination %}Continue{% else %}Start consultation{% endif %}</button></form>
-            {% elif visit.status == 'in_consultation' %}<a href="{% url 'clinical:consultation' visit.pk %}" class="btn btn-primary btn-sm">Continue</a>{% endif %}
-          {% endif %}
-        {% endif %}
-        {% if perms.clinical.record_preconsult_observations and visit.practitioner_id %}
-          <form method="post" action="{% url 'clinical:preconsultation_start' visit.pk %}">{% csrf_token %}<button class="btn btn-secondary btn-sm" type="submit">Observations</button></form>
-        {% endif %}
-        <a class="btn btn-secondary btn-sm" href="{{ visit.patient.get_absolute_url }}">View</a>
-      </div></td>
-    </tr>{% empty %}<tr><td colspan="7" class="table-empty-cell"><div class="empty-state"><strong>The queue is clear</strong><p>Checked-in patients will appear here as they arrive.</p>{% if perms.visits.add_visit %}<a class="btn btn-primary" href="{% url 'visits:walk_in' %}">Register walk-in</a>{% endif %}</div></td></tr>{% endfor %}
-  </tbody></table></div>
+  <div class="register-head">
+    <div class="register-title-group">
+      <h2 class="panel-title">Live queue</h2>
+      <span class="register-count">{{ visits|length }} patient{{ visits|length|pluralize }} in queue</span>
+    </div>
+    <div class="register-tools">
+      <button class="btn btn-secondary btn-sm filter-collapse-btn" type="button" data-filter-toggle aria-expanded="{% if query or selected_status or selected_type %}true{% else %}false{% endif %}" aria-controls="queue-filter-strip">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg>
+        <span>Filters</span>
+      </button>
+    </div>
+  </div>
+  <form method="get" action="{% url 'visits:queue' %}" class="filter-strip{% if query or selected_status or selected_type %} is-open{% endif %}" id="queue-filter-strip" role="search">
+    <div class="filter-grid">
+      <div class="filter-field filter-search-col">
+        <label for="queue-q">Search patient</label>
+        <input id="queue-q" type="search" name="q" value="{{ query }}" placeholder="Patient name, number, phone, or visit">
+      </div>
+      <div class="filter-field">
+        <label for="queue-status">Status</label>
+        <select id="queue-status" name="status">
+          <option value="">All active</option>
+          <option value="waiting" {% if selected_status == 'waiting' %}selected{% endif %}>Waiting</option>
+          <option value="in_consultation" {% if selected_status == 'in_consultation' %}selected{% endif %}>In consultation</option>
+        </select>
+      </div>
+      <div class="filter-field">
+        <label for="queue-type">Visit type</label>
+        <select id="queue-type" name="visit_type">
+          <option value="">All types</option>
+          {% for value,label in visit_type_choices %}
+            <option value="{{ value }}" {% if selected_type == value %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="filter-actions">
+      <button class="btn btn-primary" type="submit">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg>
+        <span>Apply filters</span>
+      </button>
+      <a class="btn btn-secondary" href="{% url 'visits:queue' %}">Clear</a>
+    </div>
+  </form>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Patient</th>
+          <th>Arrival</th>
+          <th>Wait</th>
+          <th>Appointment</th>
+          <th>Practitioner</th>
+          <th>Status</th>
+          <th class="numeric">Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for visit in visits %}
+          <tr>
+            <td><div class="patient-cell"><a href="{{ visit.patient.get_absolute_url }}">{{ visit.patient.full_name }}</a><span>{{ visit.patient.patient_number }}</span></div></td>
+            <td><strong>{{ visit.checked_in_at|time:"H:i" }}</strong></td>
+            <td>{{ visit.checked_in_at|timesince }}</td>
+            <td>{% if visit.appointment %}{{ visit.appointment.reference }} · {{ visit.appointment.appointment_time|time:"H:i" }}{% else %}Walk-in{% endif %}</td>
+            <td>{{ visit.practitioner|default:"Unassigned" }}</td>
+            <td><span class="badge {{ visit.status }}">{{ visit.get_status_display }}</span></td>
+            <td class="numeric">
+              <div class="table-actions">
+                {% if user.is_clinician %}
+                  {% if not visit.practitioner_id or visit.practitioner_id == user.pk %}
+                    {% if visit.status == 'waiting' %}
+                      <form method="post" action="{% url 'clinical:consultation_start' visit.pk %}">{% csrf_token %}<button class="btn btn-primary btn-sm" type="submit">{% if visit.clinical_examination %}Continue{% else %}Start consultation{% endif %}</button></form>
+                    {% elif visit.status == 'in_consultation' %}
+                      <a href="{% url 'clinical:consultation' visit.pk %}" class="btn btn-primary btn-sm">Continue</a>
+                    {% endif %}
+                  {% endif %}
+                {% endif %}
+                {% if perms.clinical.record_preconsult_observations and visit.practitioner_id %}
+                  <form method="post" action="{% url 'clinical:preconsultation_start' visit.pk %}">{% csrf_token %}<button class="btn btn-secondary btn-sm" type="submit">Observations</button></form>
+                {% endif %}
+                <a class="btn btn-secondary btn-sm" href="{{ visit.patient.get_absolute_url }}">View</a>
+              </div>
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7" class="table-empty-cell"><div class="empty-state"><strong>The queue is clear</strong><p>Checked-in patients will appear here as they arrive.</p></div></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </section>
 {% endblock %}

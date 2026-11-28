@@ -1,15 +1,53 @@
 {% extends "dashboard/base.html" %}
 {% block title %}Public appointment requests{% endblock %}
+{% block breadcrumb_current %}Public requests{% endblock %}
 {% block page_title %}Public requests{% endblock %}
 {% block page_subtitle %}<p class="topbar-subtitle">Review patient requests and confirm suitable appointments.</p>{% endblock %}
+
 {% block content %}
-<section class="panel">
-  <header class="panel-head"><div><h2 class="panel-title">Reception inbox</h2><p class="panel-subtitle">Requests are not scheduled until reception confirms a slot.</p></div></header>
-  <nav class="filter-row" aria-label="Filter requests"><a class="btn {% if not status %}btn-primary{% else %}btn-secondary{% endif %}" href="{% url 'appointment:request_list' %}">All</a>{% for value,label,count in status_choices %}<a class="btn {% if status == value %}btn-primary{% else %}btn-secondary{% endif %}" href="?status={{ value }}">{{ label }} <span class="muted">{{ count }}</span></a>{% endfor %}</nav>
-  <div class="table-wrap"><table class="data-table"><thead><tr><th>Received</th><th>Visitor</th><th>Preferred service</th><th>Preferred date</th><th>Status</th><th></th></tr></thead><tbody>
-    {% for item in page_obj %}<tr><td>{{ item.created_at|date:"d M Y H:i" }}</td><td><div class="patient-cell"><strong>{{ item.contact_name }}</strong><span>{{ item.phone }}{% if item.email %} · {{ item.email }}{% endif %}</span></div></td><td>{{ item.preferred_service }}</td><td>{{ item.preferred_date|date:"d M Y" }}{% if item.preferred_time %}<span class="cell-secondary">{{ item.preferred_time|time:"h:i A" }}</span>{% endif %}</td><td><span class="badge {% if item.status == 'converted' %}completed{% elif item.status == 'closed' %}cancelled{% elif item.status == 'matched' %}confirmed{% else %}scheduled{% endif %}">{{ item.get_status_display }}</span></td><td><a class="btn btn-secondary btn-sm" href="{% url 'appointment:request_detail' item.pk %}">Review</a></td></tr>
-    {% empty %}<tr><td colspan="6" class="table-empty-cell"><div class="empty-state"><strong>No requests here</strong><p>New appointment requests will appear in this inbox.</p></div></td></tr>{% endfor %}
-  </tbody></table></div>
+<section class="panel table-panel">
+  <div class="register-head">
+    <div class="register-title-group">
+      <h2 class="panel-title">Reception inbox</h2>
+      <span class="register-count">{{ page_obj.paginator.count }} matching request{{ page_obj.paginator.count|pluralize }}</span>
+    </div>
+  </div>
+  <div class="filter-strip is-open" style="display:block">
+    <nav class="filter-actions" style="margin-top:0" aria-label="Filter requests">
+      <a class="btn {% if not status %}btn-primary{% else %}btn-secondary{% endif %} btn-sm" href="{% url 'appointment:request_list' %}">All</a>
+      {% for value,label,count in status_choices %}
+        <a class="btn {% if status == value %}btn-primary{% else %}btn-secondary{% endif %} btn-sm" href="?status={{ value }}">{{ label }} ({{ count }})</a>
+      {% endfor %}
+    </nav>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Received</th>
+          <th>Visitor</th>
+          <th>Preferred service</th>
+          <th>Preferred date</th>
+          <th>Status</th>
+          <th class="numeric">Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in page_obj %}
+          <tr>
+            <td>{{ item.created_at|date:"d M Y H:i" }}</td>
+            <td><div class="patient-cell"><strong>{{ item.contact_name }}</strong><span>{{ item.phone }}{% if item.email %} · {{ item.email }}{% endif %}</span></div></td>
+            <td>{{ item.preferred_service }}</td>
+            <td>{{ item.preferred_date|date:"d M Y" }}{% if item.preferred_time %}<span class="cell-secondary">{{ item.preferred_time|time:"h:i A" }}</span>{% endif %}</td>
+            <td><span class="badge {% if item.status == 'converted' %}completed{% elif item.status == 'closed' %}cancelled{% elif item.status == 'matched' %}confirmed{% else %}scheduled{% endif %}">{{ item.get_status_display }}</span></td>
+            <td class="numeric"><a class="btn btn-secondary btn-sm" href="{% url 'appointment:request_detail' item.pk %}">Review</a></td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6" class="table-empty-cell"><div class="empty-state"><strong>No requests here</strong><p>New appointment requests will appear in this inbox.</p></div></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
   {% include "shared/pagination.html" %}
 </section>
 {% endblock %}

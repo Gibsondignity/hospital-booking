@@ -198,7 +198,7 @@ def prescription_list(request):
         raise PermissionDenied
     prescriptions = EyeglassPrescription.objects.select_related(
         "patient", "visit", "examination", "prescriber"
-    ).prefetch_related("optical_orders")
+    ).prefetch_related("optical_orders", "issues")
     if not request.user.has_perm("clinical.view_eyeglassprescription"):
         prescriptions = prescriptions.filter(
             issues__isnull=False,
@@ -759,6 +759,8 @@ def consultation_workspace(request, visit_pk):
             "patient_context": _patient_context(visit.patient, request.user),
         }
     )
+    if modal_section:
+        ctx["modal_size"] = "lg"
     return render_dashboard_form(request, "clinical/consultation_workspace.html", ctx)
 
 

@@ -1,9 +1,19 @@
 <nav class="optical-nav" aria-label="Optical workspace">
-  <a class="btn btn-secondary" href="{% url 'optical:dashboard' %}">Overview</a>
-  <a class="btn btn-secondary" href="{% url 'optical:order_list' %}">Orders</a>
-  {% if perms.optical.view_collectionrecordline %}<a class="btn btn-secondary" href="{% url 'optical:renewal_worklist' %}">Glasses renewals</a>{% endif %}
-  {% if perms.optical.view_frame %}<a class="btn btn-secondary" href="{% url 'optical:frame_list' %}">Frames</a>{% endif %}
-  {% if perms.optical.view_lensproduct %}<a class="btn btn-secondary" href="{% url 'optical:lens_list' %}">Lenses</a>{% endif %}
-  {% if perms.optical.view_inventorymovement %}<a class="btn btn-secondary" href="{% url 'optical:stock_movements' %}">Stock movements</a>{% endif %}
-  {% if perms.optical.view_opticallab %}<a class="btn btn-secondary" href="{% url 'optical:lab_list' %}">Labs</a>{% endif %}
+  <a class="btn btn-secondary btn-sm optical-tab{% if request.resolver_match.url_name == 'dashboard' %} active{% endif %}" href="{% url 'optical:dashboard' %}">Overview</a>
+  <a class="btn btn-secondary btn-sm optical-tab{% if request.resolver_match.url_name == 'order_list' or request.resolver_match.url_name == 'order_detail' %} active{% endif %}" href="{% url 'optical:order_list' %}">Orders</a>
+  {% if perms.optical.view_collectionrecordline %}
+    <a class="btn btn-secondary btn-sm optical-tab{% if request.resolver_match.url_name == 'renewal_worklist' %} active{% endif %}" href="{% url 'optical:renewal_worklist' %}">Glasses renewals</a>
+  {% endif %}
+  {% if perms.optical.view_frame %}
+    <a class="btn btn-secondary btn-sm optical-tab{% if request.resolver_match.url_name == 'frame_list' %} active{% endif %}" href="{% url 'optical:frame_list' %}">Frames</a>
+  {% endif %}
+  {% if perms.optical.view_lensproduct %}
+    <a class="btn btn-secondary btn-sm optical-tab{% if request.resolver_match.url_name == 'lens_list' %} active{% endif %}" href="{% url 'optical:lens_list' %}">Lenses</a>
+  {% endif %}
+  {% if perms.optical.view_inventorymovement %}
+    <a class="btn btn-secondary btn-sm optical-tab{% if request.resolver_match.url_name == 'stock_movements' %} active{% endif %}" href="{% url 'optical:stock_movements' %}">Stock movements</a>
+  {% endif %}
+  {% if perms.optical.view_opticallab %}
+    <a class="btn btn-secondary btn-sm optical-tab{% if request.resolver_match.url_name == 'lab_list' %} active{% endif %}" href="{% url 'optical:lab_list' %}">Labs</a>
+  {% endif %}
 </nav>

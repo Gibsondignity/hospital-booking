@@ -1,27 +1,128 @@
 {% extends "dashboard/base.html" %}
-
+{% block title %}Visits{% endblock %}
+{% block breadcrumb_current %}Visits{% endblock %}
 {% block page_title %}Visits{% endblock %}
-{% block page_subtitle %}<p class="topbar-subtitle">Review patient encounters and the progress of clinic care.</p>{% endblock %}
+{% block page_subtitle %}<p class="topbar-subtitle">Review patient encounters and clinic flow.</p>{% endblock %}
+{% block page_actions %}
+  {% if perms.visits.add_visit %}
+    <a class="btn btn-primary" data-modal-trigger data-modal-size="md" hx-get="{% url 'visits:walk_in' %}" hx-target="#clinic-modal-content" hx-swap="innerHTML" href="{% url 'visits:walk_in' %}">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>
+      <span>Register walk-in</span>
+    </a>
+  {% endif %}
+{% endblock %}
 
 {% block content %}
   <section class="panel table-panel">
-    <div class="toolbar">
-      <div class="toolbar-copy"><h2 class="panel-title">Visit history</h2><p>Patient encounters are listed with arrival, assignment, and status.</p></div>
-      {% if perms.visits.add_visit %}<a class="btn btn-primary" href="{% url 'visits:walk_in' %}">New walk-in</a>{% endif %}
+    <div class="register-head">
+      <div class="register-title-group">
+        <h2 class="panel-title">Visits register</h2>
+        <span class="register-count">{{ page_obj.paginator.count }} matching visit{{ page_obj.paginator.count|pluralize }}</span>
+      </div>
+      <div class="register-tools">
+        <button class="btn btn-secondary btn-sm filter-collapse-btn" type="button" data-filter-toggle aria-expanded="{% if query or selected_status or date_from or date_to %}true{% else %}false{% endif %}" aria-controls="visits-filter-strip">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg>
+          <span>Filters</span>
+        </button>
+      </div>
     </div>
-    <div class="table-wrap"><table class="data-table"><thead><tr><th>Visit</th><th>Patient</th><th>Arrival</th><th>Type</th><th>Practitioner</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>
-      {% for visit in page_obj %}
-        <tr>
-          <td><span class="record-id">{{ visit.visit_number }}</span></td>
-          <td><div class="patient-cell"><a href="{{ visit.patient.get_absolute_url }}">{{ visit.patient.full_name }}</a><span>{{ visit.patient.patient_number }}</span></div></td>
-          <td><strong>{{ visit.checked_in_at|date:"d M Y" }}</strong><span class="cell-secondary">{{ visit.checked_in_at|time:"H:i" }}</span></td>
-          <td>{{ visit.get_visit_type_display }}</td>
-          <td>{{ visit.practitioner|default:"Unassigned" }}</td>
-          <td><span class="badge {{ visit.status }}">{{ visit.get_status_display }}</span></td>
-          <td><a class="btn btn-secondary btn-sm" href="{{ visit.patient.get_absolute_url }}?tab=visits">View</a></td>
-        </tr>
-      {% empty %}<tr><td colspan="7" class="table-empty-cell"><div class="empty-state"><strong>No visits recorded</strong><p>Checked-in appointments and walk-in encounters will appear here.</p>{% if perms.visits.add_visit %}<a class="btn btn-primary" href="{% url 'visits:walk_in' %}">Register walk-in</a>{% endif %}</div></td></tr>{% endfor %}
-    </tbody></table></div>
+
+    <form method="get" action="{% url 'visits:list' %}" class="filter-strip{% if query or selected_status or date_from or date_to %} is-open{% endif %}" id="visits-filter-strip" role="search">
+      <div class="filter-grid">
+        <div class="filter-field filter-search-col">
+          <label for="visit-search-q">Search visit</label>
+          <input id="visit-search-q" type="search" name="q" value="{{ query }}" placeholder="Visit number, patient name, number, or phone">
+        </div>
+        <div class="filter-field">
+          <label for="visit-status">Status</label>
+          <select id="visit-status" name="status">
+            <option value="">All statuses</option>
+            {% for value,label in status_choices %}
+              <option value="{{ value }}" {% if selected_status == value %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="filter-field">
+          <label for="visit-from">From</label>
+          <input id="visit-from" type="date" name="date_from" value="{{ date_from }}">
+        </div>
+        <div class="filter-field">
+          <label for="visit-to">To</label>
+          <input id="visit-to" type="date" name="date_to" value="{{ date_to }}">
+        </div>
+        <div class="filter-field">
+          <label for="visit-sort">Sort by</label>
+          <select id="visit-sort" name="sort">
+            <option value="newest" {% if selected_sort == 'newest' %}selected{% endif %}>Newest first</option>
+            <option value="oldest" {% if selected_sort == 'oldest' %}selected{% endif %}>Oldest first</option>
+          </select>
+        </div>
+      </div>
+      <div class="filter-actions">
+        <button class="btn btn-primary" type="submit">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg>
+          <span>Apply filters</span>
+        </button>
+        <a class="btn btn-secondary" href="{% url 'visits:list' %}">Clear</a>
+      </div>
+    </form>
+
+    {% if query or selected_status or date_from or date_to %}
+      <div class="active-filters" aria-label="Active filters">
+        <span>Active filters:</span>
+        {% if query %}<span class="filter-chip">Search: {{ query }}</span>{% endif %}
+        {% if selected_status %}<span class="filter-chip">Status: {{ selected_status|title }}</span>{% endif %}
+        {% if date_from %}<span class="filter-chip">From: {{ date_from }}</span>{% endif %}
+        {% if date_to %}<span class="filter-chip">To: {{ date_to }}</span>{% endif %}
+      </div>
+    {% endif %}
+
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Visit</th>
+            <th>Patient</th>
+            <th>Arrival</th>
+            <th>Type</th>
+            <th>Practitioner</th>
+            <th>Status</th>
+            <th class="numeric">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for visit in page_obj %}
+            <tr>
+              <td><a class="record-id" href="{{ visit.patient.get_absolute_url }}?tab=visits">{{ visit.visit_number }}</a></td>
+              <td>
+                <div class="patient-cell">
+                  <a href="{{ visit.patient.get_absolute_url }}">{{ visit.patient.full_name }}</a>
+                  <span>{{ visit.patient.patient_number }}</span>
+                </div>
+              </td>
+              <td><strong>{{ visit.checked_in_at|date:"d M Y" }}</strong><span class="cell-secondary">{{ visit.checked_in_at|time:"H:i" }}</span></td>
+              <td>{{ visit.get_visit_type_display }}</td>
+              <td>{{ visit.practitioner|default:"Unassigned" }}</td>
+              <td><span class="badge {{ visit.status }}">{{ visit.get_status_display }}</span></td>
+              <td class="numeric">
+                <div class="table-actions">
+                  <a class="btn btn-secondary btn-sm" href="{{ visit.patient.get_absolute_url }}?tab=visits">Details</a>
+                </div>
+              </td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="7" class="table-empty-cell">
+                <div class="empty-state">
+                  <strong>No visits recorded</strong>
+                  <p>Checked-in appointments and walk-in encounters will appear here.</p>
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
     {% include "shared/pagination.html" %}
   </section>
 {% endblock %}

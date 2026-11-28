@@ -1,17 +1,21 @@
 {% extends "dashboard/base.html" %}
+{% load static %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'clinical/clinical.css' %}?v=20261127b">{% endblock %}
+{% block title %}Clinical worklist{% endblock %}
+{% block breadcrumb_current %}Clinical worklist{% endblock %}
 {% block page_title %}Clinical worklist{% endblock %}
 {% block page_subtitle %}<p class="topbar-subtitle">Your consultations and clinical follow-ups</p>{% endblock %}
 {% block content %}
-<section class="kpi-grid clinical-kpis">
-  <div class="kpi"><div class="kpi-head"><span class="kpi-label">Patients waiting</span></div><div class="kpi-value">{{ waiting|length }}</div><div class="kpi-context">Assigned to you or unassigned</div></div>
-  <div class="kpi"><div class="kpi-head"><span class="kpi-label">In consultation</span></div><div class="kpi-value">{{ active_consultations|length }}</div><div class="kpi-context">Your active visits</div></div>
-  <div class="kpi"><div class="kpi-head"><span class="kpi-label">Open drafts</span></div><div class="kpi-value">{{ drafts|length }}</div><div class="kpi-context">Draft or in-progress records</div></div>
-  <div class="kpi"><div class="kpi-head"><span class="kpi-label">Completed today</span></div><div class="kpi-value">{{ completed_today }}</div><div class="kpi-context">Finalized examinations</div></div>
-  <div class="kpi"><div class="kpi-head"><span class="kpi-label">Follow-ups</span></div><div class="kpi-value">{{ follow_ups|length }}</div><div class="kpi-context">Due within 30 days</div></div>
-  <div class="kpi"><div class="kpi-head"><span class="kpi-label">Rx expiring</span></div><div class="kpi-value">{{ expiring_prescriptions|length }}</div><div class="kpi-context">Within 30 days</div></div>
+<section class="overview-kpi-grid clinical-kpis">
+  <div class="kpi-card"><div class="kpi-head"><span class="kpi-label">Patients waiting</span></div><div class="kpi-value">{{ waiting|length }}</div><div class="kpi-context">Assigned to you or unassigned</div></div>
+  <div class="kpi-card"><div class="kpi-head"><span class="kpi-label">In consultation</span></div><div class="kpi-value">{{ active_consultations|length }}</div><div class="kpi-context">Your active visits</div></div>
+  <div class="kpi-card"><div class="kpi-head"><span class="kpi-label">Open drafts</span></div><div class="kpi-value">{{ drafts|length }}</div><div class="kpi-context">Draft or in-progress records</div></div>
+  <div class="kpi-card"><div class="kpi-head"><span class="kpi-label">Completed today</span></div><div class="kpi-value">{{ completed_today }}</div><div class="kpi-context">Finalized examinations</div></div>
+  <div class="kpi-card"><div class="kpi-head"><span class="kpi-label">Follow-ups</span></div><div class="kpi-value">{{ follow_ups|length }}</div><div class="kpi-context">Due within 30 days</div></div>
+  <div class="kpi-card"><div class="kpi-head"><span class="kpi-label">Rx expiring</span></div><div class="kpi-value">{{ expiring_prescriptions|length }}</div><div class="kpi-context">Within 30 days</div></div>
 </section>
 
-<section class="operational-grid">
+<section class="clinical-panels-grid">
   <article class="panel">
     <header class="panel-head"><div><h2 class="panel-title">Patients waiting</h2><div class="panel-subtitle">Start from your assigned or currently unassigned queue</div></div><a class="panel-link" href="{% url 'visits:queue' %}">Full queue</a></header>
     <div class="table-wrap"><table class="data-table"><thead><tr><th>Patient</th><th>Arrival</th><th>Visit</th><th>Assigned</th><th></th></tr></thead><tbody>
@@ -28,7 +32,7 @@
   </article>
 </section>
 
-<section class="analytics-grid">
+<section class="clinical-panels-grid">
   <article class="panel">
     <header class="panel-head"><div><h2 class="panel-title">Open examinations</h2><div class="panel-subtitle">Drafts that still require finalization</div></div></header>
     <div class="table-wrap"><table class="data-table"><thead><tr><th>Patient</th><th>Visit</th><th>Updated</th><th>Status</th><th></th></tr></thead><tbody>

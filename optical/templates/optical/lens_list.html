@@ -1,1 +1,113 @@
-{% extends "dashboard/base.html" %}{% block extra_head %}{% include "optical/_head.html" %}{% endblock %}{% block page_title %}Lens catalogue{% endblock %}{% block page_subtitle %}<p class="topbar-subtitle">Configure lens products, materials, indices, and priced features.</p>{% endblock %}{% block content %}{% include "optical/_nav.html" %}<section class="panel table-panel"><div class="toolbar"><div class="toolbar-copy"><h2>Lens products</h2><p>Clinical power remains separate from the selected manufactured lens.</p></div><div class="toolbar-actions">{% if perms.optical.add_lensfeature %}<a data-modal-trigger hx-get="{% url 'optical:feature_create' %}" hx-target="#clinic-modal-content" hx-swap="innerHTML" class="btn btn-secondary" href="{% url 'optical:feature_create' %}">Add feature</a>{% endif %}{% if perms.optical.add_lensproduct %}<a data-modal-trigger hx-get="{% url 'optical:lens_create' %}" hx-target="#clinic-modal-content" hx-swap="innerHTML" class="btn btn-primary" href="{% url 'optical:lens_create' %}">Add lens product</a>{% endif %}</div></div><div class="table-wrap"><table class="data-table"><thead><tr><th>Code</th><th>Lens</th><th>Type</th><th>Material / index</th><th>Features</th><th>Price</th><th>Status</th></tr></thead><tbody>{% for lens in lenses %}<tr><td class="record-id">{{ lens.code }}</td><td>{{ lens.name }}</td><td>{{ lens.get_lens_type_display }}</td><td>{{ lens.material }} · {{ lens.refractive_index|default:"Standard" }}</td><td>{% for feature in lens.available_features.all %}{{ feature.name }}{% if not forloop.last %}, {% endif %}{% empty %}—{% endfor %}</td><td class="currency">GHS {{ lens.selling_price }}</td><td><span class="badge {% if lens.is_active %}completed{% else %}cancelled{% endif %}">{% if lens.is_active %}Active{% else %}Inactive{% endif %}</span></td></tr>{% empty %}<tr><td colspan="7" class="table-empty-cell"><div class="empty-state"><strong>No lens products</strong><p>Add the first product to begin configuring orders.</p></div></td></tr>{% endfor %}</tbody></table></div></section><section class="panel table-panel" style="margin-top:16px"><header class="panel-head"><div><h2 class="panel-title">Available features</h2><div class="panel-subtitle">Reusable lens options with snapshot pricing</div></div></header><div class="table-wrap"><table class="data-table"><thead><tr><th>Code</th><th>Feature</th><th>Additional price</th><th>Status</th></tr></thead><tbody>{% for feature in features %}<tr><td class="record-id">{{ feature.code }}</td><td>{{ feature.name }}</td><td class="currency">GHS {{ feature.additional_price }}</td><td><span class="badge {% if feature.is_active %}completed{% else %}cancelled{% endif %}">{% if feature.is_active %}Active{% else %}Inactive{% endif %}</span></td></tr>{% empty %}<tr><td colspan="4" class="table-empty-cell"><div class="empty-state"><strong>No lens features</strong></div></td></tr>{% endfor %}</tbody></table></div></section>{% endblock %}
+{% extends "dashboard/base.html" %}
+{% block extra_head %}{% include "optical/_head.html" %}{% endblock %}
+{% block title %}Lens catalogue{% endblock %}
+{% block breadcrumb_current %}Lenses{% endblock %}
+{% block page_title %}Lens catalogue{% endblock %}
+{% block page_subtitle %}<p class="topbar-subtitle">Configure lens products, materials, indices, and priced features.</p>{% endblock %}
+{% block page_actions %}
+  {% if perms.optical.add_lensproduct %}
+    <a data-modal-trigger data-modal-size="md" hx-get="{% url 'optical:lens_create' %}" hx-target="#clinic-modal-content" hx-swap="innerHTML" class="btn btn-primary" href="{% url 'optical:lens_create' %}">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>
+      <span>Add lens product</span>
+    </a>
+  {% endif %}
+{% endblock %}
+
+{% block content %}
+  {% include "optical/_nav.html" %}
+  <section class="panel table-panel">
+    <div class="register-head">
+      <div class="register-title-group">
+        <h2 class="panel-title">Lens products</h2>
+        <span class="register-count">{{ lenses|length }} product{{ lenses|length|pluralize }}</span>
+      </div>
+      <div class="register-tools">
+        <button class="btn btn-secondary btn-sm filter-collapse-btn" type="button" data-filter-toggle aria-expanded="{% if query or selected_type or selected_status %}true{% else %}false{% endif %}" aria-controls="lens-filter-strip">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg>
+          <span>Filters</span>
+        </button>
+        {% if perms.optical.add_lensfeature %}
+          <a data-modal-trigger data-modal-size="md" hx-get="{% url 'optical:feature_create' %}" hx-target="#clinic-modal-content" hx-swap="innerHTML" class="btn btn-secondary btn-sm" href="{% url 'optical:feature_create' %}">Add feature</a>
+        {% endif %}
+      </div>
+    </div>
+    <form method="get" action="{% url 'optical:lens_list' %}" class="filter-strip{% if query or selected_type or selected_status %} is-open{% endif %}" id="lens-filter-strip" role="search">
+      <div class="filter-grid">
+        <div class="filter-field filter-search-col">
+          <label for="lens-q">Search lens products</label>
+          <input id="lens-q" type="search" name="q" value="{{ query }}" placeholder="Code, name, or material">
+        </div>
+        <div class="filter-field">
+          <label for="lens-type">Type</label>
+          <select id="lens-type" name="lens_type">
+            <option value="">All types</option>
+            {% for value,label in lens_type_choices %}
+              <option value="{{ value }}" {% if selected_type == value %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="filter-field">
+          <label for="lens-status">Status</label>
+          <select id="lens-status" name="status">
+            <option value="">All statuses</option>
+            <option value="active" {% if selected_status == 'active' %}selected{% endif %}>Active</option>
+            <option value="inactive" {% if selected_status == 'inactive' %}selected{% endif %}>Inactive</option>
+          </select>
+        </div>
+      </div>
+      <div class="filter-actions">
+        <button class="btn btn-primary" type="submit">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg>
+          <span>Apply filters</span>
+        </button>
+        <a class="btn btn-secondary" href="{% url 'optical:lens_list' %}">Clear</a>
+      </div>
+    </form>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Code</th><th>Lens</th><th>Type</th><th>Material / index</th><th>Features</th><th>Price</th><th>Status</th></tr></thead>
+        <tbody>
+          {% for lens in lenses %}
+            <tr>
+              <td class="record-id">{{ lens.code }}</td>
+              <td>{{ lens.name }}</td>
+              <td>{{ lens.get_lens_type_display }}</td>
+              <td>{{ lens.material }} · {{ lens.refractive_index|default:"Standard" }}</td>
+              <td>{% for feature in lens.available_features.all %}{{ feature.name }}{% if not forloop.last %}, {% endif %}{% empty %}—{% endfor %}</td>
+              <td class="currency">GHS {{ lens.selling_price }}</td>
+              <td><span class="badge {% if lens.is_active %}completed{% else %}cancelled{% endif %}">{% if lens.is_active %}Active{% else %}Inactive{% endif %}</span></td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="7" class="table-empty-cell"><div class="empty-state"><strong>No lens products</strong><p>Add the first product to begin configuring orders.</p></div></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel table-panel" style="margin-top:24px">
+    <div class="register-head">
+      <div class="register-title-group">
+        <h2 class="panel-title">Available features</h2>
+        <span class="register-count">{{ features|length }} feature{{ features|length|pluralize }}</span>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Code</th><th>Feature</th><th>Additional price</th><th>Status</th></tr></thead>
+        <tbody>
+          {% for feature in features %}
+            <tr>
+              <td class="record-id">{{ feature.code }}</td>
+              <td>{{ feature.name }}</td>
+              <td class="currency">GHS {{ feature.additional_price }}</td>
+              <td><span class="badge {% if feature.is_active %}completed{% else %}cancelled{% endif %}">{% if feature.is_active %}Active{% else %}Inactive{% endif %}</span></td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="4" class="table-empty-cell"><div class="empty-state"><strong>No lens features</strong></div></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endblock %}

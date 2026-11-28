@@ -1,21 +1,98 @@
 {% extends "public_site/base.html" %}
-{% block title %}Eye care and appointments{% endblock %}
+{% load static %}
+{% block title %}Clear vision. Confident living.{% endblock %}
 {% block content %}
-<section class="hero">
-  <div class="hero-inner">
-    <div class="hero-copy"><p class="eyebrow">{{ clinic_configuration.city|default:"Eye clinic" }}{% if clinic_configuration.region %}<span aria-hidden="true"> · </span>{{ clinic_configuration.region }}{% endif %}</p>
-      <h1>Care for your eyes starts with a conversation.</h1>
-      <p class="hero-lede">Contact {{ clinic_configuration.name|default:"the clinic" }} to ask about available services or request an appointment. Reception will confirm the time with you.</p>
-      <div class="hero-actions"><a class="button button-light" href="{% url 'public_site:request_appointment' %}">Request an appointment <span aria-hidden="true">→</span></a>{% if clinic_configuration.phone %}<a class="phone-link" href="tel:{{ clinic_configuration.phone }}">Call reception <strong>{{ clinic_configuration.phone }}</strong></a>{% endif %}</div>
+<section class="home-hero" aria-labelledby="home-title">
+  <svg class="home-hero-lines" viewBox="0 0 900 520" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M285 0C402 76 474 166 618 232S795 311 900 270"/>
+    <path d="M300 520c118-90 240-153 367-190s161-58 233-105"/>
+    <path d="M362 270c92-66 174-66 264 0-90 66-172 66-264 0Z"/>
+    <circle cx="494" cy="270" r="35"/>
+  </svg>
+  <div class="home-layout home-hero-inner">
+    <div class="home-hero-copy">
+      <p class="home-kicker">Eye clinic{% if clinic_configuration.city %}<span aria-hidden="true"> · </span>{{ clinic_configuration.city }}{% endif %}</p>
+      <h1 class="home-title" id="home-title"><span>Clear vision.</span><span>Confident living.</span></h1>
+      <p class="home-lede">Eye examinations and prescription glasses to support clear, comfortable vision.</p>
+      <a class="home-appointment-button" href="{% url 'public_site:request_appointment' %}">
+        <span>Request an appointment</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 5l7 7-7 7"/></svg>
+      </a>
     </div>
-    <div class="hero-art" aria-hidden="true"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><svg viewBox="0 0 360 240"><path class="eye-outline" d="M30 120s53-78 150-78 150 78 150 78-53 78-150 78S30 120 30 120Z"/><circle class="iris" cx="180" cy="120" r="49"/><circle class="pupil" cx="180" cy="120" r="20"/><circle class="glint" cx="194" cy="105" r="7"/></svg><span class="art-caption">{{ clinic_configuration.name|default:"Eye clinic" }}</span></div>
+    <div class="home-hero-photo-wrap">
+      <img class="home-hero-photo" src="{% static 'public_site/ghana-eye-exam-hero.webp' %}" alt="An optometrist examining a patient with an eye examination instrument" width="1376" height="768" fetchpriority="high">
+    </div>
   </div>
 </section>
-<section class="quick-contact" aria-label="Clinic contact details"><div class="quick-inner">
-  <div class="quick-item"><span class="quick-icon" aria-hidden="true">⌖</span><div><span class="quick-label">Find the clinic</span><a href="{% url 'public_site:contact' %}">{% if clinic_configuration.address %}{{ clinic_configuration.address }}{% if clinic_configuration.city %}, {{ clinic_configuration.city }}{% endif %}{% else %}Contact reception for location{% endif %}</a></div></div>
-  <div class="quick-item"><span class="quick-icon" aria-hidden="true">☎</span><div><span class="quick-label">Speak to reception</span>{% if clinic_configuration.phone %}<a href="tel:{{ clinic_configuration.phone }}">{{ clinic_configuration.phone }}</a>{% else %}<span>Contact details not available</span>{% endif %}</div></div>
-  <div class="quick-item"><span class="quick-icon" aria-hidden="true">◷</span><div><span class="quick-label">Visiting</span><span>Call ahead to confirm availability</span></div></div>
-</div></section>
-<section class="intro-section page-width"><div><p class="eyebrow eyebrow-dark">A clear next step</p><h2>Tell us what you need.</h2></div><div class="intro-copy"><p>Send a short appointment request and reception will contact you to confirm availability. Your request is not a confirmed booking.</p><a class="text-link" href="{% url 'public_site:request_appointment' %}">Request an appointment <span aria-hidden="true">→</span></a></div></section>
-<section class="info-cards page-width"><article class="info-card"><span class="card-number">01</span><h3>Explore services</h3><p>Ask reception about current services and the appointment type that fits your needs.</p><a href="{% url 'public_site:services' %}">Services information <span aria-hidden="true">→</span></a></article><article class="info-card"><span class="card-number">02</span><h3>Get in touch</h3><p>Call or visit using the clinic’s current contact and location details.</p><a href="{% url 'public_site:contact' %}">Contact & location <span aria-hidden="true">→</span></a></article><article class="info-card card-featured"><span class="card-number">03</span><h3>Request a visit</h3><p>Share your contact details and preferred date. Reception will follow up.</p><a href="{% url 'public_site:request_appointment' %}">Start a request <span aria-hidden="true">→</span></a></article></section>
+
+<section class="home-contact-strip" aria-label="Clinic visit information">
+  <div class="home-layout home-contact-grid">
+    <div class="home-contact-item">
+      <span class="home-contact-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M12 21s-6-5.4-6-10a6 6 0 1 1 12 0c0 4.6-6 10-6 10Z"/><circle cx="12" cy="11" r="2.2"/></svg>
+      </span>
+      <div>
+        <h2>Find the clinic</h2>
+        {% if clinic_configuration.address %}
+          <a href="{% url 'public_site:contact' %}">{{ clinic_configuration.address }}{% if clinic_configuration.city %}, {{ clinic_configuration.city }}{% endif %}</a>
+        {% else %}
+          <a href="{% url 'public_site:contact' %}">Contact reception for directions</a>
+        {% endif %}
+      </div>
+    </div>
+    <div class="home-contact-item">
+      <span class="home-contact-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.58 2.81.7A2 2 0 0 1 22 16.92Z"/></svg>
+      </span>
+      <div>
+        <h2>Speak to reception</h2>
+        {% if clinic_configuration.phone %}
+          <a href="tel:{{ clinic_configuration.phone }}">{{ clinic_configuration.phone }}</a>
+        {% else %}
+          <a href="{% url 'public_site:contact' %}">Contact reception</a>
+        {% endif %}
+      </div>
+    </div>
+    <div class="home-contact-item">
+      <span class="home-contact-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+      </span>
+      <div>
+        <h2>Your visit</h2>
+        <p>Reception confirms your appointment time.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="home-services" aria-label="Services">
+  <div class="home-layout">
+    <div class="home-service-grid">
+      <article class="home-service-card">
+        <span class="home-service-icon" aria-hidden="true">
+          <svg viewBox="0 0 32 32"><path d="M2.5 16s5.2-8 13.5-8 13.5 8 13.5 8-5.2 8-13.5 8S2.5 16 2.5 16Z"/><circle cx="16" cy="16" r="4"/></svg>
+        </span>
+        <h2>Comprehensive eye exams</h2>
+        <p>Request an eye examination or vision check with the clinic.</p>
+        <a href="{% url 'public_site:request_appointment' %}">Request an exam <span aria-hidden="true">→</span></a>
+      </article>
+      <article class="home-service-card">
+        <span class="home-service-icon" aria-hidden="true">
+          <svg viewBox="0 0 32 32"><circle cx="9" cy="17" r="6.5"/><circle cx="23" cy="17" r="6.5"/><path d="M15.5 16.5h1M2.5 15l-1-1M29.5 15l1-1"/></svg>
+        </span>
+        <h2>Prescription glasses</h2>
+        <p>Ask reception about prescription glasses and optical services.</p>
+        {% if clinic_configuration.phone %}<a href="tel:{{ clinic_configuration.phone }}">Contact reception <span aria-hidden="true">→</span></a>{% else %}<a href="{% url 'public_site:contact' %}">Contact reception <span aria-hidden="true">→</span></a>{% endif %}
+      </article>
+      <article class="home-service-card">
+        <span class="home-service-icon" aria-hidden="true">
+          <svg viewBox="0 0 32 32"><rect x="4" y="7" width="24" height="22" rx="3"/><path d="M10 3v8M22 3v8M4 13h24M10 18h.01M16 18h.01M22 18h.01M10 23h.01M16 23h.01"/></svg>
+        </span>
+        <h2>Follow-up care</h2>
+        <p>Contact the clinic to arrange a follow-up or discuss your next visit.</p>
+        <a href="{% url 'public_site:request_appointment' %}">Request a visit <span aria-hidden="true">→</span></a>
+      </article>
+    </div>
+  </div>
+</section>
 {% endblock %}

@@ -1,43 +1,134 @@
 {% extends "dashboard/base.html" %}
-
+{% block title %}Patients{% endblock %}
+{% block breadcrumb_current %}Patients{% endblock %}
 {% block page_title %}Patients{% endblock %}
-{% block page_subtitle %}<p class="topbar-subtitle">Search and manage every patient record from one place.</p>{% endblock %}
+{% block page_subtitle %}<p class="topbar-subtitle">Search, filter, and manage patient records.</p>{% endblock %}
+{% block page_actions %}
+  {% if perms.patients.add_patient %}
+    <a class="btn btn-primary" data-modal-trigger data-modal-size="lg" hx-get="{% url 'patients:create' %}" hx-target="#clinic-modal-content" hx-swap="innerHTML" href="{% url 'patients:create' %}">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>
+      <span>Register patient</span>
+    </a>
+  {% endif %}
+{% endblock %}
 
 {% block content %}
   <section class="panel table-panel">
-    <div class="toolbar">
-      <div class="toolbar-copy">
+    <div class="register-head">
+      <div class="register-title-group">
         <h2 class="panel-title">Patient directory</h2>
-        <p>Find a patient by name, record number, phone, or Ghana Card.</p>
+        <span class="register-count">{{ page_obj.paginator.count }} matching patient{{ page_obj.paginator.count|pluralize }}</span>
       </div>
-      <div class="toolbar-actions">
-        <button class="btn btn-secondary" type="button" data-modal-template="#patient-search-modal" aria-haspopup="dialog">Search patients</button>
-        {% if perms.patients.add_patient %}<a class="btn btn-primary" data-modal-trigger hx-get="{% url 'patients:create' %}" hx-target="#clinic-modal-content" hx-swap="innerHTML" href="{% url 'patients:create' %}">Register patient</a>{% endif %}
+      <div class="register-tools">
+        <button class="btn btn-secondary btn-sm filter-collapse-btn" type="button" data-filter-toggle aria-expanded="{% if query or registered_from or registered_to or selected_status != 'active' %}true{% else %}false{% endif %}" aria-controls="patient-filter-strip">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg>
+          <span>Filters</span>
+        </button>
       </div>
     </div>
-    <template id="patient-search-modal"><section class="modal-panel" role="document" aria-labelledby="clinic-modal-title"><header class="modal-heading"><h2 id="clinic-modal-title">Search patients</h2><button class="icon-button modal-close" type="button" data-modal-close aria-label="Close dialog">×</button></header><div class="modal-body"><form method="get" class="search-form" role="search" data-modal-form><label for="patient-search">Search by name, patient number, phone, or Ghana Card</label><input id="patient-search" class="search-input" type="search" name="q" value="{{ query }}" placeholder="Search patients"><input type="hidden" name="page" value="{{ page_obj.number }}"><div class="form-actions"><button class="btn btn-secondary" type="button" data-modal-close>Cancel</button><button class="btn btn-primary" type="submit">Search patients</button></div></form></div></section></template>
+
+    <form method="get" action="{% url 'patients:list' %}" class="filter-strip{% if query or registered_from or registered_to or selected_status != 'active' %} is-open{% endif %}" id="patient-filter-strip" role="search">
+      <div class="filter-grid">
+        <div class="filter-field filter-search-col">
+          <label for="patient-search-q">Search patient</label>
+          <input id="patient-search-q" type="search" name="q" value="{{ query }}" placeholder="Search by name, patient number, or phone">
+        </div>
+        <div class="filter-field">
+          <label for="patient-status-filter">Status</label>
+          <select id="patient-status-filter" name="status">
+            <option value="active" {% if selected_status == 'active' %}selected{% endif %}>Active</option>
+            <option value="inactive" {% if selected_status == 'inactive' %}selected{% endif %}>Inactive</option>
+            <option value="all" {% if selected_status == 'all' %}selected{% endif %}>All statuses</option>
+          </select>
+        </div>
+        <div class="filter-field">
+          <label for="patient-reg-from">Registered from</label>
+          <input id="patient-reg-from" type="date" name="registered_from" value="{{ registered_from }}">
+        </div>
+        <div class="filter-field">
+          <label for="patient-reg-to">Registered to</label>
+          <input id="patient-reg-to" type="date" name="registered_to" value="{{ registered_to }}">
+        </div>
+        <div class="filter-field">
+          <label for="patient-sort-filter">Sort by</label>
+          <select id="patient-sort-filter" name="sort">
+            <option value="newest" {% if selected_sort == 'newest' %}selected{% endif %}>Newest first</option>
+            <option value="oldest" {% if selected_sort == 'oldest' %}selected{% endif %}>Oldest first</option>
+            <option value="name" {% if selected_sort == 'name' %}selected{% endif %}>Name A–Z</option>
+          </select>
+        </div>
+      </div>
+      <div class="filter-actions">
+        <button class="btn btn-primary" type="submit">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg>
+          <span>Apply filters</span>
+        </button>
+        <a class="btn btn-secondary" href="{% url 'patients:list' %}">Clear</a>
+      </div>
+    </form>
+
+    {% if query or selected_status != 'active' or registered_from or registered_to or selected_sort != 'newest' %}
+      <div class="active-filters" aria-label="Active filters">
+        <span>Active filters:</span>
+        {% if query %}<span class="filter-chip">Search: {{ query }}</span>{% endif %}
+        {% if selected_status != 'active' %}<span class="filter-chip">Status: {{ selected_status|title }}</span>{% endif %}
+        {% if registered_from %}<span class="filter-chip">From: {{ registered_from }}</span>{% endif %}
+        {% if registered_to %}<span class="filter-chip">To: {{ registered_to }}</span>{% endif %}
+        {% if selected_sort != 'newest' %}<span class="filter-chip">Sort: {{ selected_sort|title }}</span>{% endif %}
+      </div>
+    {% endif %}
 
     <div class="table-wrap">
       <table class="data-table">
-        <thead><tr><th>Patient number</th><th>Patient</th><th>Age</th><th>Phone</th><th>Location</th><th>Registered</th><th><span class="sr-only">Actions</span></th></tr></thead>
+        <thead>
+          <tr>
+            <th>Patient number</th>
+            <th>Patient</th>
+            <th>Age</th>
+            <th>Phone</th>
+            <th>Location</th>
+            <th>Registered</th>
+            <th>Status</th>
+            <th class="numeric">Action</th>
+          </tr>
+        </thead>
         <tbody>
           {% for patient in page_obj %}
             <tr>
               <td><a class="record-id" href="{{ patient.get_absolute_url }}">{{ patient.patient_number }}</a></td>
               <td>
-                <div class="identity-cell">
-                  <span class="patient-avatar" aria-hidden="true">{{ patient.first_name|first }}{{ patient.last_name|first }}</span>
-                  <div class="patient-cell"><a href="{{ patient.get_absolute_url }}">{{ patient.full_name }}</a><span>{{ patient.get_gender_display }}</span></div>
+                <div class="patient-cell">
+                  <a href="{{ patient.get_absolute_url }}">{{ patient.full_name }}</a>
+                  <span>{{ patient.get_gender_display }}</span>
                 </div>
               </td>
               <td>{{ patient.age }} yrs</td>
               <td>{{ patient.phone }}</td>
               <td>{{ patient.city|default:"—" }}{% if patient.region %}<span class="cell-secondary">{{ patient.region }}</span>{% endif %}</td>
               <td>{{ patient.registered_at|date:"d M Y" }}</td>
-              <td><a class="btn btn-secondary btn-sm" href="{{ patient.get_absolute_url }}">View</a></td>
+              <td><span class="badge {% if patient.is_active %}active{% else %}cancelled{% endif %}">{% if patient.is_active %}Active{% else %}Inactive{% endif %}</span></td>
+              <td class="numeric">
+                <div class="table-actions">
+                  {% if perms.patients.change_patient %}
+                    <a class="btn btn-secondary btn-sm" data-modal-trigger data-modal-size="lg" hx-get="{% url 'patients:update' patient.pk %}" hx-target="#clinic-modal-content" hx-swap="innerHTML" href="{% url 'patients:update' patient.pk %}" aria-label="Edit {{ patient.full_name }}">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
+                      <span>Edit</span>
+                    </a>
+                  {% else %}
+                    <a class="btn btn-secondary btn-sm" href="{{ patient.get_absolute_url }}">View</a>
+                  {% endif %}
+                </div>
+              </td>
             </tr>
           {% empty %}
-            <tr><td colspan="7" class="table-empty-cell"><div class="empty-state"><strong>{% if query %}No matching patients{% else %}No patients registered{% endif %}</strong><p>{% if query %}Try another name, record number, phone, or Ghana Card.{% else %}Register the first patient to begin building the clinic directory.{% endif %}</p>{% if not query and perms.patients.add_patient %}<a class="btn btn-primary" data-modal-trigger hx-get="{% url 'patients:create' %}" hx-target="#clinic-modal-content" hx-swap="innerHTML" href="{% url 'patients:create' %}">Register patient</a>{% endif %}</div></td></tr>
+            <tr>
+              <td colspan="8" class="table-empty-cell">
+                <div class="empty-state">
+                  <strong>{% if query or registered_from or registered_to or selected_status != 'active' %}No matching patients{% else %}No patients registered{% endif %}</strong>
+                  <p>{% if query or registered_from or registered_to or selected_status != 'active' %}Try adjusting or clearing your filters.{% else %}Use Register patient above to create the first patient record.{% endif %}</p>
+                </div>
+              </td>
+            </tr>
           {% endfor %}
         </tbody>
       </table>

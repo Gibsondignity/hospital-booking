@@ -1,4 +1,19 @@
-.optical-nav { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px; }
+.optical-nav { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 24px; }
+.optical-tab.active { background: var(--orange-soft); border-color: var(--accent); color: var(--orange-ink); font-weight: 700; }
+.optical-kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 24px; }
+.optical-kpi-grid.three-col { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.optical-kpi-grid .kpi-card { min-height: 148px; }
+.optical-kpi-grid .kpi-context { margin: 0; font-size: 0.875rem; color: var(--muted); }
+.kpi-card-link { display: flex; transition: border-color 140ms ease, box-shadow 140ms ease; }
+.kpi-card-link:hover { border-color: #94A3B8; box-shadow: 0 6px 18px rgba(30, 41, 59, 0.08); }
+.optical-operational-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; margin-bottom: 24px; }
+@media (max-width: 1024px) {
+  .optical-kpi-grid, .optical-kpi-grid.three-col { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .optical-operational-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .optical-kpi-grid, .optical-kpi-grid.three-col { grid-template-columns: 1fr; }
+}
 .prescription-summary { padding:22px 24px; background:linear-gradient(135deg,#102a43,#183d5c); color:#fff; }
 .prescription-head { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; margin-bottom:18px; }
 .prescription-head h2 { margin:0; font-size:19px; }

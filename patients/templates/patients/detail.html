@@ -1,58 +1,64 @@
 {% extends "dashboard/base.html" %}
 {% load clinical_values %}
+{% block title %}{{ patient.full_name }}{% endblock %}
+{% block breadcrumb_current %}{{ patient.full_name }}{% endblock %}
 {% block page_title %}Patient profile{% endblock %}
+{% block page_subtitle %}<p class="topbar-subtitle">{{ patient.patient_number }} · {{ patient.get_gender_display }} · {{ patient.age }} years</p>{% endblock %}
 {% block content %}
 <section class="panel">
-  <div class="profile-heading">
-    <div><h2 style="margin:0">{{ patient.full_name }}</h2><span class="muted">{{ patient.patient_number }}</span></div>
-    <div class="actions">
-      {% if perms.patients.change_patient %}<a class="btn" data-modal-trigger hx-get="{% url 'patients:update' patient.pk %}" hx-target="#clinic-modal-content" hx-swap="innerHTML" href="{% url 'patients:update' patient.pk %}">Edit details</a>{% endif %}
-      {% if perms.appointment.add_appointment %}<a class="btn btn-primary" data-modal-trigger hx-get="{% url 'appointment:create' %}?patient={{ patient.pk }}" hx-target="#clinic-modal-content" hx-swap="innerHTML" href="{% url 'appointment:create' %}?patient={{ patient.pk }}">Book appointment</a>{% endif %}
+  <div class="panel-body">
+    <div class="profile-heading">
+      <div><h2>{{ patient.full_name }}</h2><span class="muted">{{ patient.patient_number }}</span></div>
+      <div class="actions">
+        {% if perms.patients.change_patient %}<a class="btn btn-secondary" data-modal-trigger data-modal-size="lg" hx-get="{% url 'patients:update' patient.pk %}" hx-target="#clinic-modal-content" hx-swap="innerHTML" href="{% url 'patients:update' patient.pk %}">Edit details</a>{% endif %}
+        {% if perms.appointment.add_appointment %}<a class="btn btn-primary" data-modal-trigger data-modal-size="md" hx-get="{% url 'appointment:create' %}?patient={{ patient.pk }}" hx-target="#clinic-modal-content" hx-swap="innerHTML" href="{% url 'appointment:create' %}?patient={{ patient.pk }}">Book appointment</a>{% endif %}
+      </div>
     </div>
-  </div>
-  <div class="meta">
-    <div><span class="muted">Age</span><strong>{{ patient.age }} years</strong></div>
-    <div><span class="muted">Gender</span><strong>{{ patient.get_gender_display }}</strong></div>
-    <div><span class="muted">Phone</span><strong>{{ patient.phone }}</strong></div>
-    <div><span class="muted">Status</span><strong>{% if patient.is_active %}Active{% else %}Inactive{% endif %}</strong></div>
-    <div><span class="muted">Last visit</span><strong>{% if last_visit %}{{ last_visit.checked_in_at|date:"d M Y" }}{% else %}No visits{% endif %}</strong></div>
-    <div><span class="muted">Next appointment</span><strong>{% if upcoming_appointment %}{{ upcoming_appointment.appointment_date|date:"d M Y" }}{% else %}Not scheduled{% endif %}</strong></div>
-  </div>
-  <nav class="tabs" aria-label="Patient history sections">
-    <a class="{% if active_tab == 'overview' %}active{% endif %}" href="?tab=overview">Overview</a>
-    <a class="{% if active_tab == 'visits' %}active{% endif %}" href="?tab=visits">Visits</a>
-    <a class="{% if active_tab == 'appointments' %}active{% endif %}" href="?tab=appointments">Appointments</a>
-    {% if can_view_clinical_history %}
-    <a class="{% if active_tab == 'examinations' %}active{% endif %}" href="?tab=examinations">Eye examinations</a>
-    <a class="{% if active_tab == 'refractions' %}active{% endif %}" href="?tab=refractions">Refraction history</a>
-    <a class="{% if active_tab == 'follow_ups' %}active{% endif %}" href="?tab=follow_ups">Follow-ups</a>
-    {% endif %}
-    {% if can_view_prescriptions %}<a class="{% if active_tab == 'prescriptions' %}active{% endif %}" href="?tab=prescriptions">Prescriptions</a>{% endif %}
-    {% if can_view_optical %}<a class="{% if active_tab == 'optical' %}active{% endif %}" href="?tab=optical">Optical / Glasses</a>{% endif %}
-  </nav>
-  {% if active_tab == 'overview' %}
-    <div class="grid two-col">
-      <div>
-        <h3 class="section-title">Contact information</h3>
-        <p>{{ patient.address|default:"No address recorded" }}{% if patient.city %}, {{ patient.city }}{% endif %}</p>
-        <p>{{ patient.email|default:"No email recorded" }}</p>
-        <h3 class="section-title">Emergency contact</h3>
-        <p>{{ patient.emergency_contact_name|default:"Not recorded" }}{% if patient.emergency_contact_phone %} · {{ patient.emergency_contact_phone }}{% endif %}</p>
-      </div>
-      {% if perms.patients.view_sensitive_history %}
-      <div>
-        <h3 class="section-title">Medical history</h3>
-        {% if medical_history %}
-          <p><strong>Allergies:</strong> {{ medical_history.allergies|default:"None recorded" }}</p>
-          <p><strong>Conditions:</strong> {{ medical_history.existing_conditions|default:"None recorded" }}</p>
-          <p><strong>Diabetes:</strong> {% if medical_history.has_diabetes %}Yes{% else %}No{% endif %} · <strong>Hypertension:</strong> {% if medical_history.has_hypertension %}Yes{% else %}No{% endif %}</p>
-          <p><strong>Previous eye surgery:</strong> {{ medical_history.previous_eye_surgery|default:"None recorded" }}</p>
-          <p><strong>Family eye disease:</strong> {{ medical_history.family_eye_disease_history|default:"None recorded" }}</p>
-        {% else %}<p class="muted">No medical history recorded.</p>{% endif %}
-        {% if perms.patients.change_patientmedicalhistory %}<a class="btn" data-modal-trigger hx-get="{% url 'patients:medical_history' patient.pk %}" hx-target="#clinic-modal-content" hx-swap="innerHTML" href="{% url 'patients:medical_history' patient.pk %}">Update medical history</a>{% endif %}
-      </div>
+    <div class="meta">
+      <div><span class="muted">Age</span><strong>{{ patient.age }} years</strong></div>
+      <div><span class="muted">Gender</span><strong>{{ patient.get_gender_display }}</strong></div>
+      <div><span class="muted">Phone</span><strong>{{ patient.phone }}</strong></div>
+      <div><span class="muted">Status</span><strong>{% if patient.is_active %}Active{% else %}Inactive{% endif %}</strong></div>
+      <div><span class="muted">Last visit</span><strong>{% if last_visit %}{{ last_visit.checked_in_at|date:"d M Y" }}{% else %}No visits{% endif %}</strong></div>
+      <div><span class="muted">Next appointment</span><strong>{% if upcoming_appointment %}{{ upcoming_appointment.appointment_date|date:"d M Y" }}{% else %}Not scheduled{% endif %}</strong></div>
+    </div>
+    <nav class="tabs" aria-label="Patient history sections">
+      <a class="{% if active_tab == 'overview' %}active{% endif %}" href="?tab=overview">Overview</a>
+      <a class="{% if active_tab == 'visits' %}active{% endif %}" href="?tab=visits">Visits</a>
+      <a class="{% if active_tab == 'appointments' %}active{% endif %}" href="?tab=appointments">Appointments</a>
+      {% if can_view_clinical_history %}
+      <a class="{% if active_tab == 'examinations' %}active{% endif %}" href="?tab=examinations">Eye examinations</a>
+      <a class="{% if active_tab == 'refractions' %}active{% endif %}" href="?tab=refractions">Refraction history</a>
+      <a class="{% if active_tab == 'follow_ups' %}active{% endif %}" href="?tab=follow_ups">Follow-ups</a>
       {% endif %}
-    </div>
+      {% if can_view_prescriptions %}<a class="{% if active_tab == 'prescriptions' %}active{% endif %}" href="?tab=prescriptions">Prescriptions</a>{% endif %}
+      {% if can_view_optical %}<a class="{% if active_tab == 'optical' %}active{% endif %}" href="?tab=optical">Optical / Glasses</a>{% endif %}
+    </nav>
+    {% if active_tab == 'overview' %}
+      <div class="profile-grid">
+        <div class="profile-card">
+          <h3 class="section-title">Contact information</h3>
+          <p>{{ patient.address|default:"No address recorded" }}{% if patient.city %}, {{ patient.city }}{% endif %}</p>
+          <p>{{ patient.email|default:"No email recorded" }}</p>
+          <div class="profile-subsection">
+            <h3 class="section-title">Emergency contact</h3>
+            <p>{{ patient.emergency_contact_name|default:"Not recorded" }}{% if patient.emergency_contact_phone %} · {{ patient.emergency_contact_phone }}{% endif %}</p>
+          </div>
+        </div>
+        {% if perms.patients.view_sensitive_history %}
+        <div class="profile-card">
+          <h3 class="section-title">Medical history</h3>
+          {% if medical_history %}
+            <p><strong>Allergies:</strong> {{ medical_history.allergies|default:"None recorded" }}</p>
+            <p><strong>Conditions:</strong> {{ medical_history.existing_conditions|default:"None recorded" }}</p>
+            <p><strong>Diabetes:</strong> {% if medical_history.has_diabetes %}Yes{% else %}No{% endif %} · <strong>Hypertension:</strong> {% if medical_history.has_hypertension %}Yes{% else %}No{% endif %}</p>
+            <p><strong>Previous eye surgery:</strong> {{ medical_history.previous_eye_surgery|default:"None recorded" }}</p>
+            <p><strong>Family eye disease:</strong> {{ medical_history.family_eye_disease_history|default:"None recorded" }}</p>
+          {% else %}<p class="muted">No medical history recorded.</p>{% endif %}
+          {% if perms.patients.change_patientmedicalhistory %}<div class="profile-subsection"><a class="btn btn-secondary" data-modal-trigger data-modal-size="md" hx-get="{% url 'patients:medical_history' patient.pk %}" hx-target="#clinic-modal-content" hx-swap="innerHTML" href="{% url 'patients:medical_history' patient.pk %}">Update medical history</a></div>{% endif %}
+        </div>
+        {% endif %}
+      </div>
   {% elif active_tab == 'visits' %}
     <div class="table-wrap"><table class="data-table"><thead><tr><th>Visit</th><th>Date</th><th>Practitioner</th><th>Status</th></tr></thead><tbody>
       {% for visit in visits %}<tr><td>{{ visit.visit_number }}</td><td>{{ visit.checked_in_at|date:"d M Y H:i" }}</td><td>{{ visit.practitioner|default:"Unassigned" }}</td><td>{{ visit.get_status_display }}</td></tr>
@@ -118,5 +124,6 @@
     </tbody></table></div>
     {% else %}<p class="empty">You do not have permission to view clinical follow-ups.</p>{% endif %}
   {% else %}<p class="empty">This section will become available when its clinic module is implemented.</p>{% endif %}
+  </div>
 </section>
 {% endblock %}

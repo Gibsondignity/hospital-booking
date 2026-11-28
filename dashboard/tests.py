@@ -154,18 +154,42 @@ class DashboardTests(ClinicTestCase):
     def test_empty_states_render(self):
         self.client.force_login(self.receptionist)
         response = self.client.get(reverse("dashboard:home"))
-        self.assertContains(response, "There are no appointments scheduled for today.")
-        self.assertContains(response, "The waiting queue is currently clear.")
+        self.assertContains(response, "Clinic overview")
+        self.assertContains(response, "No completed visits in the last 30 days")
+        self.assertContains(response, "No appointments in the last 30 days")
+        self.assertNotContains(response, "Register patient")
+        self.assertNotContains(response, "Check in")
 
-    def test_administrator_sees_workload_and_activity(self):
-        from clinic.models import AuditLog
+    def test_read_only_overview_and_optical_renewal_summary(self):
+        from datetime import date
+        from optical.models import CollectionRecord, CollectionRecordLine, Frame, FrameCategory, LensProduct, OpticalOrder, OpticalOrderItem
 
-        AuditLog.objects.create(actor=self.receptionist, action="patient.created", resource_type="patients.patient", resource_id="1")
+        patient = self.make_patient()
+        visit = Visit.objects.create(patient=patient, practitioner=self.clinician, created_by=self.receptionist)
+        exam = ClinicalExamination.objects.create(patient=patient, visit=visit, practitioner=self.clinician, created_by=self.clinician)
+        rx = EyeglassPrescription.objects.create(patient=patient, visit=visit, examination=exam, prescriber=self.clinician, status=EyeglassPrescription.Status.ACTIVE, od_sphere=0)
+        exam.status = ClinicalExamination.Status.FINALIZED
+        exam.finalized_at = timezone.now()
+        exam.finalized_by = self.clinician
+        exam.save()
+        issue = rx.issues.create(version=1, snapshot={"values": {}}, issued_by=self.clinician)
+        cat = FrameCategory.objects.create(name="Full Rim")
+        frame = Frame.objects.create(sku="FR-1", name="Classic", brand="Test", category=cat, selling_price="100.00", quantity_in_stock=5)
+        lens = LensProduct.objects.create(code="LN-1", name="Single", selling_price="50.00")
+        order = OpticalOrder.objects.create(patient=patient, prescription=rx, prescription_issue=issue, visit=visit, prescribing_practitioner=self.clinician, status=OpticalOrder.Status.READY, created_by=self.administrator, updated_by=self.administrator)
+        item = OpticalOrderItem.objects.create(order=order, frame=frame, lens_product=lens, quantity=1)
+        due_soon = timezone.localdate() + timedelta(days=10)
+        collected_at = timezone.make_aware(timezone.datetime.combine(due_soon.replace(year=due_soon.year - 2), timezone.datetime.min.time()))
+        record = CollectionRecord.objects.create(order=order, patient=patient, prescription_issue=issue, collected_at=collected_at, handed_over_by=self.administrator)
+        CollectionRecordLine.objects.create(collection_record=record, order_item=item, quantity=1, remaining_quantity=1, pair_label="Pair 1", renewal_due_date=due_soon)
+
         self.client.force_login(self.administrator)
         response = self.client.get(reverse("dashboard:home"))
-        self.assertGreaterEqual(len(response.context["workload"]), 1)
-        self.assertEqual(len(response.context["recent_activity"]), 1)
-        self.assertContains(response, "Practitioner workload today")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["metrics"]["glasses_ready"], 1)
+        self.assertEqual(response.context["metrics"]["renewals_due_30d"], 1)
+        self.assertContains(response, "Glasses ready for collection")
+        self.assertContains(response, "Renewals due in the next 30 days")
 
     def test_dashboard_query_count_stays_bounded(self):
         self.make_patient()

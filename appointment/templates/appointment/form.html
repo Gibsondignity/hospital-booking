@@ -1,5 +1,7 @@
 {% extends base_template|default:"dashboard/base.html" %}
 
+{% block title %}{{ page_title }}{% endblock %}
+{% block breadcrumb_current %}{{ page_title }}{% endblock %}
 {% block page_title %}{{ page_title }}{% endblock %}
 {% block page_subtitle %}<p class="topbar-subtitle">Reserve clinic time and capture the reason for the patient’s visit.</p>{% endblock %}
 
@@ -42,8 +44,8 @@
         </div>
       </div>
 
-      <div class="form-actions">
-        {% if modal_request %}<button class="btn btn-secondary" type="button" data-modal-close>Cancel</button>{% else %}<a class="btn btn-secondary" href="{% url 'appointment:list' %}">Cancel</a>{% endif %}
+      <div class="form-actions modal-footer">
+        {% if modal_request %}<button class="btn btn-cancel" type="button" data-modal-close>Cancel</button>{% else %}<a class="btn btn-secondary" href="{% url 'appointment:list' %}">Cancel</a>{% endif %}
         <button class="btn btn-primary" type="submit">{{ submit_label }}</button>
       </div>
     </form>

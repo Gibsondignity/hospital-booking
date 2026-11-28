@@ -1,10 +1,73 @@
 {% extends "public_site/base.html" %}
+{% load static %}
 {% block title %}{% if active_section == 'services' %}Services{% elif active_section == 'about' %}About the clinic{% else %}Contact and location{% endif %}{% endblock %}
 {% block content %}
-<section class="page-hero"><div class="page-width"><p class="eyebrow eyebrow-dark">{{ clinic_configuration.name|default:"Eye clinic" }}</p><h1>{% if active_section == 'services' %}Services{% elif active_section == 'about' %}About the clinic{% else %}Contact & location{% endif %}</h1><p>{% if active_section == 'services' %}Contact reception for current service information and guidance on the right appointment type.{% elif active_section == 'about' %}This clinic website shares the contact information currently held by the clinic. Reception can answer questions about visiting and available care.{% else %}Call or write to reception, or use the address below to plan your visit.{% endif %}</p></div></section>
-<section class="section-body page-width">
-  {% if active_section == 'services' %}<div class="notice-card"><span class="notice-symbol" aria-hidden="true">◎</span><div><h2>Ask reception about available services</h2><p>The clinic has not published a verified public service list. Reception can advise what is currently available and help you request the right appointment.</p><div class="section-actions"><a class="button button-dark" href="{% url 'public_site:request_appointment' %}">Request an appointment</a>{% if clinic_configuration.phone %}<a class="text-link" href="tel:{{ clinic_configuration.phone }}">Call {{ clinic_configuration.phone }}</a>{% endif %}</div></div></div>
-  {% elif active_section == 'about' %}<div class="notice-card"><span class="notice-symbol" aria-hidden="true">◉</span><div><h2>{{ clinic_configuration.name|default:"Eye clinic" }}</h2><p>Contact the clinic directly for information about its team, facilities, and current services. The website shows only clinic contact details configured for public use.</p><a class="text-link" href="{% url 'public_site:contact' %}">Contact the clinic <span aria-hidden="true">→</span></a></div></div>
-  {% else %}<div class="contact-grid"><article class="contact-panel"><span class="quick-label">Phone</span>{% if clinic_configuration.phone %}<a class="contact-value" href="tel:{{ clinic_configuration.phone }}">{{ clinic_configuration.phone }}</a>{% if clinic_configuration.alternative_phone %}<a href="tel:{{ clinic_configuration.alternative_phone }}">{{ clinic_configuration.alternative_phone }}</a>{% endif %}{% else %}<p>Reception phone is not available online.</p>{% endif %}</article><article class="contact-panel"><span class="quick-label">Email</span>{% if clinic_configuration.email %}<a class="contact-value" href="mailto:{{ clinic_configuration.email }}">{{ clinic_configuration.email }}</a>{% else %}<p>Email is not available online.</p>{% endif %}</article><article class="contact-panel"><span class="quick-label">Location</span>{% if clinic_configuration.address %}<p class="contact-value">{{ clinic_configuration.address }}{% if clinic_configuration.city %}<br>{{ clinic_configuration.city }}{% endif %}{% if clinic_configuration.region %}<br>{{ clinic_configuration.region }}{% endif %}</p>{% else %}<p>Location details are not available online.</p>{% endif %}<p>Call ahead to confirm visiting availability.</p></article></div><div class="section-actions"><a class="button button-dark" href="{% url 'public_site:request_appointment' %}">Request an appointment</a></div>{% endif %}
+<section class="page-hero{% if active_section == 'contact' %} compact contact-hero{% endif %}">
+  <div class="page-width">
+    <p class="eyebrow">{% if active_section == 'contact' %}We're here to help{% else %}Eye Solutions{% endif %}</p>
+    <h1>{% if active_section == 'services' %}Services{% elif active_section == 'about' %}About the clinic{% else %}Contact Eye Solutions{% endif %}</h1>
+    <p class="page-hero-lede">{% if active_section == 'services' %}Contact reception for current service information and guidance on the right appointment type.{% elif active_section == 'about' %}This clinic website shares the contact information currently held by the clinic. Reception can answer questions about visiting and available care.{% else %}Our reception team can help with directions and appointment requests.{% endif %}</p>
+    {% if active_section == 'contact' %}<svg class="intro-eye-art contact-eye-art" viewBox="0 0 560 180" aria-hidden="true"><path d="M0 155C125 155 175 18 316 18s154 104 244 104"/><path d="M0 168c131 0 186-111 316-111s151 91 244 91"/><path d="M332 111c37-26 68-39 103-39s65 13 103 39c-38 25-68 39-103 39s-66-14-103-39Z"/><circle cx="435" cy="111" r="23"/></svg>{% endif %}
+  </div>
+</section>
+<section class="section-body page-width{% if active_section == 'contact' %} contact-body{% endif %}">
+  {% if active_section == 'services' %}
+    <div class="notice-card">
+      <span class="notice-symbol" aria-hidden="true">◎</span>
+      <div>
+        <h2>Ask reception about available services</h2>
+        <p>The clinic has not published a verified public service list. Reception can advise what is currently available and help you request the right appointment.</p>
+        <div class="section-actions">
+          <a class="button button-primary" href="{% url 'public_site:request_appointment' %}"><span>Request an appointment</span><span class="btn-arrow" aria-hidden="true">→</span></a>
+          {% if clinic_configuration.phone %}<a class="text-link" href="tel:{{ clinic_configuration.phone }}">Call {{ clinic_configuration.phone }}</a>{% endif %}
+        </div>
+      </div>
+    </div>
+  {% elif active_section == 'about' %}
+    <div class="notice-card">
+      <span class="notice-symbol" aria-hidden="true">◉</span>
+      <div>
+        <h2>Eye Solutions</h2>
+        <p>Contact the clinic directly for information about its team, facilities, and current services.</p>
+        <a class="text-link" href="{% url 'public_site:contact' %}">Contact the clinic <span class="btn-arrow" aria-hidden="true">→</span></a>
+      </div>
+    </div>
+  {% else %}
+    <div class="contact-feature-grid">
+      <div class="contact-info-list">
+        <article class="contact-info-card">
+          <span class="contact-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.58 2.81.7A2 2 0 0 1 22 16.92Z"/></svg></span>
+          <div><h2>Call reception</h2><p>Call reception for appointments and enquiries.</p>
+            <div class="contact-phone-links" aria-label="Reception phone numbers">
+              <a class="contact-card-value" href="tel:+233302664363">030 266 4363</a>
+              <a class="contact-card-value" href="tel:+233550719972">0550719972</a>
+            </div>
+            {% if clinic_configuration.email %}<a class="contact-card-secondary" href="mailto:{{ clinic_configuration.email }}">{{ clinic_configuration.email }}</a>{% endif %}
+          </div>
+        </article>
+        <article class="contact-info-card">
+          <span class="contact-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg></span>
+          <div><h2>Clinic location</h2><p>Find the clinic and plan your visit.</p>
+            {% if clinic_configuration.address or clinic_configuration.city or clinic_configuration.region %}<strong class="contact-card-value">{% if clinic_configuration.address %}{{ clinic_configuration.address }}{% endif %}{% if clinic_configuration.city %}{% if clinic_configuration.address %}, {% endif %}{{ clinic_configuration.city }}{% endif %}{% if clinic_configuration.region %}{% if clinic_configuration.address or clinic_configuration.city %}, {% endif %}{{ clinic_configuration.region }}{% endif %}</strong>{% else %}<strong class="contact-card-note">Contact reception for details.</strong>{% endif %}
+          </div>
+        </article>
+        <article class="contact-info-card">
+          <span class="contact-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 17h.01M12 17h.01"/></svg></span>
+          <div><h2>Opening hours</h2><p>Reception can confirm when the clinic is available.</p><strong class="contact-card-note">Reception can confirm availability.</strong></div>
+        </article>
+      </div>
+      <article class="visit-feature">
+        <div class="visit-feature-copy"><h2>Plan your visit</h2><p>Reception can help with directions and appointment requests. Send your preferred date and time, and the team will confirm availability.</p></div>
+        <img src="{% static 'public_site/ghana-eye-exam-hero.webp' %}" alt="An optometrist examining a patient in a clinic" loading="lazy" width="720" height="480">
+        <a class="button button-primary" href="{% url 'public_site:request_appointment' %}"><span>Request an appointment</span><span class="btn-arrow" aria-hidden="true">→</span></a>
+      </article>
+    </div>
+    <section class="before-visit" aria-labelledby="before-visit-title">
+      <h2 id="before-visit-title">Before you visit</h2>
+      <div class="before-visit-item"><span aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg></span><p>Request a convenient time</p></div>
+      <div class="before-visit-item"><span aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/><circle cx="12" cy="12" r="10"/></svg></span><p>Reception confirms availability</p></div>
+      <div class="before-visit-item"><span aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 12c2.2-3.2 5.5-5 10-5s7.8 1.8 10 5c-2.2 3.2-5.5 5-10 5s-7.8-1.8-10-5Z"/><circle cx="12" cy="12" r="2.5"/></svg></span><p>Bring your current glasses or prescription if available</p></div>
+    </section>
+  {% endif %}
 </section>
 {% endblock %}

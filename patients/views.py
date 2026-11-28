@@ -3,6 +3,7 @@ from django.core.paginator import Paginator
 from django.db.models import Q
 from django.views.decorators.http import require_GET
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils.dateparse import parse_date
 from django.utils import timezone
 
 from clinic.auth import clinic_permission_required
@@ -18,10 +19,45 @@ from .registration import patient_for_registration_key, register_patient
 
 @clinic_permission_required("patients.view_patient")
 def patient_list(request):
-    query = request.GET.get("q", "")
-    patients = Patient.objects.filter(is_active=True).search(query)
+    query = request.GET.get("q", "").strip()
+    status = request.GET.get("status", "active").strip()
+    registered_from = parse_date(request.GET.get("registered_from", ""))
+    registered_to = parse_date(request.GET.get("registered_to", ""))
+    sort = request.GET.get("sort", "newest").strip()
+
+    patients = Patient.objects.all()
+    if status == "inactive":
+        patients = patients.filter(is_active=False)
+    elif status != "all":
+        status = "active"
+        patients = patients.filter(is_active=True)
+
+    patients = patients.search(query)
+    if registered_from:
+        patients = patients.filter(registered_at__date__gte=registered_from)
+    if registered_to:
+        patients = patients.filter(registered_at__date__lte=registered_to)
+
+    if sort == "oldest":
+        patients = patients.order_by("registered_at", "pk")
+    elif sort == "name":
+        patients = patients.order_by("last_name", "first_name", "pk")
+    else:
+        sort = "newest"
+        patients = patients.order_by("-registered_at", "-pk")
+
     page = Paginator(patients, 20).get_page(request.GET.get("page"))
-    return render(request, "patients/list.html", {"page_obj": page, "query": query})
+    filters = request.GET.copy()
+    filters.pop("page", None)
+    return render(request, "patients/list.html", {
+        "page_obj": page,
+        "query": query,
+        "selected_status": status,
+        "registered_from": registered_from.isoformat() if registered_from else "",
+        "registered_to": registered_to.isoformat() if registered_to else "",
+        "selected_sort": sort,
+        "pagination_query": filters.urlencode(),
+    })
 
 
 @clinic_permission_required("patients.view_patient")
@@ -50,7 +86,7 @@ def patient_create(request):
         else:
             messages.info(request, f"Patient {patient.patient_number} was already registered from this form.")
         return form_saved_response(request, patient)
-    return render_dashboard_form(request, "patients/form.html", {"form": form, "page_title": "Register patient", "duplicate_candidates": getattr(form, "duplicate_candidates", [])})
+    return render_dashboard_form(request, "patients/form.html", {"form": form, "page_title": "Register patient", "modal_size": "lg", "duplicate_candidates": getattr(form, "duplicate_candidates", [])})
 
 
 @clinic_permission_required("patients.view_patient")
@@ -152,7 +188,7 @@ def patient_update(request, pk):
         log_event(actor=request.user, action="patient.updated", resource=patient)
         messages.success(request, "Patient information updated.")
         return form_saved_response(request, patient)
-    return render_dashboard_form(request, "patients/form.html", {"form": form, "page_title": "Update patient", "patient": patient, "duplicate_candidates": getattr(form, "duplicate_candidates", [])})
+    return render_dashboard_form(request, "patients/form.html", {"form": form, "page_title": "Update patient", "modal_size": "lg", "patient": patient, "duplicate_candidates": getattr(form, "duplicate_candidates", [])})
 
 
 @clinic_permission_required("patients.change_patientmedicalhistory")

@@ -1,5 +1,7 @@
 {% extends base_template|default:"dashboard/base.html" %}
 
+{% block title %}{{ page_title }}{% endblock %}
+{% block breadcrumb_current %}{{ page_title }}{% endblock %}
 {% block page_title %}{{ page_title }}{% endblock %}
 {% block page_subtitle %}<p class="topbar-subtitle">Create and maintain a complete, reliable patient record.</p>{% endblock %}
 
@@ -32,8 +34,13 @@
           {% include "shared/field.html" with field=form.date_of_birth %}
           {% include "shared/field.html" with field=form.gender %}
           {% include "shared/field.html" with field=form.occupation %}
-          {% include "shared/field.html" with field=form.national_id field_class="span-2" %}
-          <div class="field upload-field">
+          <div class="field span-2">
+            {% include "shared/field.html" with field=form.national_id %}
+            {% if duplicate_candidates %}
+              <div class="field-inline-warning" role="status">Check Ghana Card / national ID against possible existing patient{{ duplicate_candidates|length|pluralize }} above.</div>
+            {% endif %}
+          </div>
+          <div class="field upload-field span-2">
             <label for="{{ form.photograph.id_for_label }}">{{ form.photograph.label }}</label>
             <div class="upload-field-content">
               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 16.5V19a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2.5M8 8l4-4 4 4M12 4v11"/></svg>
@@ -55,7 +62,12 @@
           <p>Primary channels for clinic communication and reminders.</p>
         </div>
         <div class="form-grid three-col">
-          {% include "shared/field.html" with field=form.phone %}
+          <div class="field">
+            {% include "shared/field.html" with field=form.phone %}
+            {% if duplicate_candidates %}
+              <div class="field-inline-warning" role="status">Matching phone or identity found: {% for candidate in duplicate_candidates %}{{ candidate.full_name }} ({{ candidate.phone }}){% if not forloop.last %}, {% endif %}{% endfor %}</div>
+            {% endif %}
+          </div>
           {% include "shared/field.html" with field=form.alternative_phone %}
           {% include "shared/field.html" with field=form.email %}
           {% include "shared/field.html" with field=form.sms_opt_in %}
@@ -87,8 +99,8 @@
       </div>
 
       {% if duplicate_candidates %}<input type="hidden" name="confirm_duplicate" value="true">{% endif %}
-      <div class="form-actions">
-        {% if modal_request %}<button class="btn btn-secondary" type="button" data-modal-close>Cancel</button>{% else %}<a class="btn btn-secondary" href="{% url 'patients:list' %}">Cancel</a>{% endif %}
+      <div class="form-actions modal-footer">
+        {% if modal_request %}<button class="btn btn-cancel" type="button" data-modal-close>Cancel</button>{% else %}<a class="btn btn-secondary" href="{% url 'patients:list' %}">Cancel</a>{% endif %}
         <button class="btn btn-primary" type="submit">{% if form.instance.pk %}Update patient{% else %}Register patient{% endif %}</button>
       </div>
     </form>

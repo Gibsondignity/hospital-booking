@@ -1,13 +1,15 @@
 .clinical-tabs { display: flex; gap: 4px; border-bottom: 2px solid var(--line); margin-bottom: 16px; overflow-x: auto; }
-.clinical-tabs .tab-btn { padding: 10px 16px; border: 0; background: none; color: var(--muted); cursor: pointer; font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; border-bottom: 3px solid transparent; margin-bottom: -2px; }
-.clinical-tabs .tab-btn.active { color: var(--teal); border-bottom-color: var(--teal); }
+.clinical-tabs .tab-btn { padding: 0.65rem 1rem; border: 0; background: none; color: var(--muted); cursor: pointer; font: inherit; font-size: 1rem; font-weight: 600; white-space: nowrap; border-bottom: 3px solid transparent; margin-bottom: -2px; }
+.clinical-tabs .tab-btn.active { color: var(--navy); border-bottom-color: var(--gold); }
 .tab-panel { display: none; }
 .tab-panel.active { display: block; }
 .eye-table { width: 100%; border-collapse: collapse; }
-.eye-table th, .eye-table td { padding: 11px 12px; border: 1px solid var(--line); text-align: left; vertical-align: top; font-size: 14px; }
-.eye-table th { background: var(--paper); font-size: 13px; letter-spacing: .015em; color: var(--muted); }
-.eye-table td:first-child { font-weight: 600; width: 160px; background: #fafcfe; }
-.eye-table input, .eye-table select, .eye-table textarea { width: 100%; min-width: 72px; }
+.eye-table th, .eye-table td { padding: 0.75rem; border: 1px solid var(--line); text-align: left; vertical-align: top; font-size: 1rem; }
+.eye-table th { background: var(--paper); font-size: 0.9375rem; letter-spacing: .015em; color: var(--navy); font-weight: 700; }
+.eye-table td:first-child { font-weight: 600; width: 170px; background: #f8fafc; color: var(--navy); }
+.eye-table input, .eye-table select, .eye-table textarea { width: 100%; min-width: 72px; min-height: 2.65rem; padding: 0.45rem 0.6rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 1rem; }
+.modal-body .tab-panel .panel { padding: 24px; }
+.modal-body .actions { position: sticky; bottom: 0; z-index: 3; justify-content: flex-end; margin: 20px -24px -24px; padding: 16px 24px; background: var(--surface); border-top: 1px solid var(--border); }
 .context-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; padding: 14px 18px; }
 .context-item .muted { display: block; font-size: 12px; font-weight: 600; letter-spacing: .02em; }
 .context-item strong { display: block; font-size: 14px; margin-top: 3px; }
@@ -50,13 +52,22 @@
 .clinical-summary-list dt { margin-bottom: 4px; color: var(--muted); font-size: 12px; font-weight: 650; }
 .clinical-summary-list dd { margin: 0; overflow-wrap: anywhere; white-space: normal; }
 
+.clinical-panels-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; margin-bottom: 24px; }
+.clinical-kpis .kpi-card { min-height: 140px; }
+.clinical-kpis .kpi-context { margin: 0; font-size: 0.875rem; color: var(--muted); }
+.compact-list { list-style: none; margin: 0; padding: 0; }
+.compact-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 24px; border-bottom: 1px solid var(--border); }
+.compact-item:last-child { border-bottom: 0; }
+.compact-main strong, .compact-main span { display: block; }
+.compact-main span { font-size: 0.875rem; color: var(--muted); }
+
 @media (max-width: 1400px) { .register-filters { grid-template-columns: repeat(3,minmax(160px,1fr)); } }
+@media (max-width: 1024px) { .clinical-panels-grid { grid-template-columns: 1fr; } }
 
 @media (max-width: 768px) {
   .two-eye, .review-grid, .clinical-detail-grid, .clinical-form-grid, .form-grid, .clinical-summary-list { grid-template-columns: 1fr; }
   .context-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .eye-table { font-size: 12px; }
-  .eye-table th, .eye-table td { padding: 6px 4px; }
+  .eye-table th, .eye-table td { padding: 8px 10px; }
   .register-filters { grid-template-columns: 1fr 1fr; }.register-filters > input:first-child { grid-column: 1 / -1; }
   .record-meta { grid-template-columns: 1fr 1fr; }
 }

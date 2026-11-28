@@ -1,19 +1,88 @@
 {% extends "dashboard/base.html" %}
-{% block page_title %}Staff{% endblock %}
+{% block title %}Staff &amp; users{% endblock %}
+{% block breadcrumb_current %}Staff &amp; users{% endblock %}
+{% block page_title %}Staff &amp; users{% endblock %}
 {% block page_subtitle %}<p class="topbar-subtitle">Manage clinic staff accounts, roles, and access status.</p>{% endblock %}
+{% block page_actions %}
+  {% if perms.accounts.add_customuser %}
+    <a class="btn btn-primary" data-modal-trigger data-modal-size="md" hx-get="{% url 'accounts:staff_create' %}" hx-target="#clinic-modal-content" hx-swap="innerHTML" href="{% url 'accounts:staff_create' %}">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>
+      <span>Add staff member</span>
+    </a>
+  {% endif %}
+{% endblock %}
+
 {% block content %}
 <section class="panel table-panel">
-  <div class="toolbar">
-    <div class="toolbar-copy"><h2 class="panel-title">Staff directory</h2><p>Clinic staff accounts and their assigned responsibilities.</p></div>
-    {% if perms.accounts.add_customuser %}<a class="btn btn-primary" data-modal-trigger hx-get="{% url 'accounts:staff_create' %}" hx-target="#clinic-modal-content" hx-swap="innerHTML" href="{% url 'accounts:staff_create' %}">Add staff member</a>{% endif %}
+  <div class="register-head">
+    <div class="register-title-group">
+      <h2 class="panel-title">Staff &amp; users register</h2>
+      <span class="register-count">{{ staff_members|length }} matching staff member{{ staff_members|length|pluralize }}</span>
+    </div>
+    <div class="register-tools">
+      <button class="btn btn-secondary btn-sm filter-collapse-btn" type="button" data-filter-toggle aria-expanded="{% if query or selected_role or selected_status %}true{% else %}false{% endif %}" aria-controls="staff-filter-strip">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg>
+        <span>Filters</span>
+      </button>
+    </div>
   </div>
+
+  <form method="get" action="{% url 'accounts:staff_list' %}" class="filter-strip{% if query or selected_role or selected_status %} is-open{% endif %}" id="staff-filter-strip" role="search">
+    <div class="filter-grid">
+      <div class="filter-field filter-search-col">
+        <label for="staff-q">Search staff</label>
+        <input id="staff-q" type="search" name="q" value="{{ query }}" placeholder="Name, username, or phone">
+      </div>
+      <div class="filter-field">
+        <label for="staff-role">Role</label>
+        <select id="staff-role" name="role">
+          <option value="">All roles</option>
+          {% for value,label in role_choices %}
+            <option value="{{ value }}" {% if selected_role == value %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="filter-field">
+        <label for="staff-status">Status</label>
+        <select id="staff-status" name="status">
+          <option value="">All statuses</option>
+          <option value="active" {% if selected_status == 'active' %}selected{% endif %}>Active</option>
+          <option value="inactive" {% if selected_status == 'inactive' %}selected{% endif %}>Inactive</option>
+        </select>
+      </div>
+    </div>
+    <div class="filter-actions">
+      <button class="btn btn-primary" type="submit">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg>
+        <span>Apply filters</span>
+      </button>
+      <a class="btn btn-secondary" href="{% url 'accounts:staff_list' %}">Clear</a>
+    </div>
+  </form>
+
   <div class="table-wrap">
     <table class="data-table">
-      <thead><tr><th>Name</th><th>Username</th><th>Role</th><th>Phone</th><th>Status</th></tr></thead>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Username</th>
+          <th>Role</th>
+          <th>Phone</th>
+          <th>Status</th>
+        </tr>
+      </thead>
       <tbody>
         {% for member in staff_members %}
-        <tr><td>{{ member.get_full_name|default:member.username }}</td><td>{{ member.username }}</td><td>{{ member.get_role_display }}</td><td>{{ member.phone|default:"—" }}</td><td><span class="badge {% if member.is_active %}completed{% else %}cancelled{% endif %}">{% if member.is_active %}Active{% else %}Inactive{% endif %}</span></td></tr>
-        {% empty %}<tr><td colspan="5" class="table-empty-cell"><div class="empty-state"><strong>No staff accounts found</strong><p>Add the first team member to begin assigning clinic roles.</p></div></td></tr>{% endfor %}
+        <tr>
+          <td><strong>{{ member.get_full_name|default:member.username }}</strong></td>
+          <td>{{ member.username }}</td>
+          <td>{{ member.get_role_display }}</td>
+          <td>{{ member.phone|default:"—" }}</td>
+          <td><span class="badge {% if member.is_active %}completed{% else %}cancelled{% endif %}">{% if member.is_active %}Active{% else %}Inactive{% endif %}</span></td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" class="table-empty-cell"><div class="empty-state"><strong>No staff accounts found</strong><p>Try adjusting the filters or add a new staff member.</p></div></td></tr>
+        {% endfor %}
       </tbody>
     </table>
   </div>

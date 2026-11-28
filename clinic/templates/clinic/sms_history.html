@@ -1,30 +1,84 @@
 {% extends "dashboard/base.html" %}
 {% block title %}SMS communication history{% endblock %}
-{% block page_title %}SMS communication history{% endblock %}
-{% block page_subtitle %}<p class="topbar-subtitle">Patient registration messages and provider outcomes.</p>{% endblock %}
+{% block breadcrumb_current %}SMS history{% endblock %}
+{% block page_title %}SMS history{% endblock %}
+{% block page_subtitle %}<p class="topbar-subtitle">Patient registration messages and provider delivery outcomes.</p>{% endblock %}
+
 {% block content %}
-<section class="panel">
-  <div class="table-wrap"><table class="data-table">
-    <thead><tr><th>Recipient</th><th>Event</th><th>Time</th><th>Status</th><th>Attempts</th><th>Provider reference</th><th>Details</th></tr></thead>
-    <tbody>
-      {% for row in page_obj %}
+<section class="panel table-panel">
+  <div class="register-head">
+    <div class="register-title-group">
+      <h2 class="panel-title">SMS outbox register</h2>
+      <span class="register-count">{{ page_obj.paginator.count }} matching message{{ page_obj.paginator.count|pluralize }}</span>
+    </div>
+    <div class="register-tools">
+      <button class="btn btn-secondary btn-sm filter-collapse-btn" type="button" data-filter-toggle aria-expanded="{% if query or selected_status %}true{% else %}false{% endif %}" aria-controls="sms-filter-strip">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg>
+        <span>Filters</span>
+      </button>
+    </div>
+  </div>
+
+  <form method="get" action="{% url 'clinic:sms_history' %}" class="filter-strip{% if query or selected_status %} is-open{% endif %}" id="sms-filter-strip" role="search">
+    <div class="filter-grid">
+      <div class="filter-field filter-search-col">
+        <label for="sms-q">Search messages</label>
+        <input id="sms-q" type="search" name="q" value="{{ query }}" placeholder="Patient name, phone, or provider reference">
+      </div>
+      <div class="filter-field">
+        <label for="sms-status">Status</label>
+        <select id="sms-status" name="status">
+          <option value="">All statuses</option>
+          {% for value,label in status_choices %}
+            <option value="{{ value }}" {% if selected_status == value %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="filter-actions">
+      <button class="btn btn-primary" type="submit">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg>
+        <span>Apply filters</span>
+      </button>
+      <a class="btn btn-secondary" href="{% url 'clinic:sms_history' %}">Clear</a>
+    </div>
+  </form>
+
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
         <tr>
-          <td>{{ row.masked_recipient }}</td>
-          <td>{{ row.get_event_display }}</td>
-          <td>{{ row.created_at|date:"j M Y, H:i" }}</td>
-          <td>{{ row.get_status_display }}</td>
-          <td>{{ row.attempts }}</td>
-          <td>{{ row.provider_reference|default:"—" }}</td>
-          <td>
-            {% if row.status == "suppressed" %}{{ row.suppressed_reason }}{% elif row.last_error %}{{ row.last_error }}{% else %}—{% endif %}
-            {% if row.status == "uncertain" and can_reconcile %}
-              <form method="post" action="{% url 'clinic:sms_reconcile' row.pk %}" class="inline-action" onsubmit="return confirm('Check Arkesel message history first. Retry only if no message was accepted. Continue?')">{% csrf_token %}<button class="btn btn-secondary" type="submit">I checked Arkesel; safe to retry</button></form>
-            {% endif %}
-          </td>
+          <th>Recipient</th>
+          <th>Event</th>
+          <th>Time</th>
+          <th>Status</th>
+          <th>Attempts</th>
+          <th>Provider reference</th>
+          <th>Details</th>
         </tr>
-      {% empty %}<tr><td colspan="7">No SMS communication has been recorded.</td></tr>{% endfor %}
-    </tbody>
-  </table></div>
-  {% if page_obj.has_other_pages %}<nav class="pagination" aria-label="SMS history pages">{% if page_obj.has_previous %}<a href="?page={{ page_obj.previous_page_number }}">Previous</a>{% endif %}<span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>{% if page_obj.has_next %}<a href="?page={{ page_obj.next_page_number }}">Next</a>{% endif %}</nav>{% endif %}
+      </thead>
+      <tbody>
+        {% for row in page_obj %}
+          <tr>
+            <td>{{ row.masked_recipient }}</td>
+            <td>{{ row.get_event_display }}</td>
+            <td>{{ row.created_at|date:"j M Y, H:i" }}</td>
+            <td><span class="badge {% if row.status == 'sent' or row.status == 'delivered' %}completed{% elif row.status == 'failed' %}cancelled{% else %}waiting{% endif %}">{{ row.get_status_display }}</span></td>
+            <td>{{ row.attempts }}</td>
+            <td>{{ row.provider_reference|default:"—" }}</td>
+            <td>
+              {% if row.status == "suppressed" %}{{ row.suppressed_reason }}{% elif row.last_error %}{{ row.last_error }}{% else %}—{% endif %}
+              {% if row.status == "uncertain" and can_reconcile %}
+                <form method="post" action="{% url 'clinic:sms_reconcile' row.pk %}" class="inline-action" style="margin-top:6px" data-confirm-submit data-confirm-title="Retry SMS delivery" data-confirm-message="Check Arkesel message history first. Retry only if no message was accepted." data-confirm-action="Retry SMS">{% csrf_token %}<button class="btn btn-secondary btn-sm" type="submit">I checked Arkesel; safe to retry</button></form>
+              {% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7" class="table-empty-cell"><div class="empty-state"><strong>No SMS communication recorded</strong><p>Messages queued for patients will appear here.</p></div></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "shared/pagination.html" %}
 </section>
 {% endblock %}

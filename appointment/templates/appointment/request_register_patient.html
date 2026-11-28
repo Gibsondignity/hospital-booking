@@ -1,15 +1,37 @@
-{% extends "dashboard/base.html" %}
+{% extends base_template|default:"dashboard/base.html" %}
 {% block title %}Register patient from request{% endblock %}
+{% block breadcrumb_current %}Register patient{% endblock %}
 {% block page_title %}Register patient{% endblock %}
 {% block page_subtitle %}<p class="topbar-subtitle"><a href="{% url 'appointment:request_detail' appointment_request.pk %}">Back to request</a> · {{ appointment_request.contact_name }}</p>{% endblock %}
 {% block content %}
 <section class="panel form-card">
-  <div class="alert warning"><strong>Reception only.</strong> The visitor supplied contact details only. Collect and verify the required patient identity information directly with them. Registration is separate from confirming an appointment.</div>
-  {% if shared_phone_matches %}<div class="alert warning" role="alert"><strong>Review the shared phone number.</strong> {{ shared_phone_matches|length }} existing patient record(s) use {{ appointment_request.phone }}. Confirm with the visitor that they are a different person before registering.</div>{% endif %}
-  {% if duplicate_candidates %}<div class="alert error" role="alert"><strong>Possible duplicate patient records.</strong>{% for patient in duplicate_candidates %}<p>{{ patient.patient_number }} · {{ patient.full_name }} · {{ patient.phone }}</p>{% endfor %}<p>Review these records before continuing. If the visitor is a different person, submitting again confirms that review.</p></div>{% endif %}
-  <form method="post" enctype="multipart/form-data" novalidate>{% csrf_token %}{{ form.registration_key }}{{ form.non_field_errors }}<div class="form-grid three-col">{% for field in form %}{% if not field.is_hidden %}<div class="field{% if field.name == 'address' %} span-2{% endif %}"><label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{{ field.errors }}</div>{% endif %}{% endfor %}</div>
+  <div class="form-section">
+    <div class="alert warning"><strong>Reception only.</strong> The visitor supplied contact details only. Collect and verify the required patient identity information directly with them. Registration is separate from confirming an appointment.</div>
+    {% if shared_phone_matches %}<div class="alert warning" role="alert"><strong>Review the shared phone number.</strong> {{ shared_phone_matches|length }} existing patient record(s) use {{ appointment_request.phone }}. Confirm with the visitor that they are a different person before registering.</div>{% endif %}
+    {% if duplicate_candidates %}<div class="alert error" role="alert"><strong>Possible duplicate patient records.</strong>{% for patient in duplicate_candidates %}<p>{{ patient.patient_number }} · {{ patient.full_name }} · {{ patient.phone }}</p>{% endfor %}<p>Review these records before continuing. If the visitor is a different person, submitting again confirms that review.</p></div>{% endif %}
+  </div>
+  <form method="post" action="{{ request.get_full_path }}" enctype="multipart/form-data" novalidate{% if modal_request %} data-modal-form hx-post="{{ request.get_full_path }}" hx-target="#clinic-modal-content" hx-swap="innerHTML" hx-encoding="multipart/form-data"{% endif %}>
+    {% csrf_token %}
+    {{ form.registration_key }}
+    {{ form.non_field_errors }}
+    <div class="form-section">
+      <div class="form-grid three-col">
+        {% for field in form %}
+          {% if not field.is_hidden %}
+            <div class="field{% if field.name == 'address' %} span-2{% endif %}">
+              <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+              {{ field }}
+              {{ field.errors }}
+            </div>
+          {% endif %}
+        {% endfor %}
+      </div>
+    </div>
     {% if duplicate_candidates %}<input type="hidden" name="confirm_duplicate" value="true">{% endif %}
-    <div class="form-actions"><a class="btn btn-secondary" href="{% url 'appointment:request_detail' appointment_request.pk %}">Cancel</a><button class="btn btn-primary" type="submit">Register patient and link request</button></div>
+    <div class="form-actions modal-footer">
+      {% if modal_request %}<button class="btn btn-cancel" type="button" data-modal-close>Cancel</button>{% else %}<a class="btn btn-secondary" href="{% url 'appointment:request_detail' appointment_request.pk %}">Cancel</a>{% endif %}
+      <button class="btn btn-primary" type="submit">Register patient and link request</button>
+    </div>
   </form>
 </section>
 {% endblock %}

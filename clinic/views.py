@@ -12,10 +12,28 @@ from .sms import record_arkesel_delivery_report, retry_after_reconciliation
 
 @clinic_permission_required("clinic.view_clinic_sms_history")
 def sms_history(request):
+    from django.db.models import Q
+    query = request.GET.get("q", "").strip()
+    status = request.GET.get("status", "").strip()
     rows = SMSOutboxMessage.objects.select_related("patient").order_by("-created_at")
+    if query:
+        rows = rows.filter(
+            Q(recipient_phone__icontains=query)
+            | Q(provider_reference__icontains=query)
+            | Q(patient__first_name__icontains=query)
+            | Q(patient__last_name__icontains=query)
+        )
+    if status in SMSOutboxMessage.Status.values:
+        rows = rows.filter(status=status)
     page = Paginator(rows, 30).get_page(request.GET.get("page"))
+    filters = request.GET.copy()
+    filters.pop("page", None)
     return render(request, "clinic/sms_history.html", {
         "page_obj": page,
+        "query": query,
+        "selected_status": status,
+        "status_choices": SMSOutboxMessage.Status.choices,
+        "pagination_query": filters.urlencode(),
         "can_reconcile": request.user.has_perm("clinic.reconcile_clinic_sms"),
     })
 

@@ -1,9 +1,11 @@
 {% extends "dashboard/base.html" %}
 {% load static clinical_values %}
 {% block extra_head %}<link rel="stylesheet" href="{% static 'clinical/clinical.css' %}">{% endblock %}
+{% block title %}Examination · {{ examination.visit.visit_number }}{% endblock %}
+{% block breadcrumb_current %}Examination · {{ examination.visit.visit_number }}{% endblock %}
 {% block page_title %}Examination · {{ examination.visit.visit_number }}{% endblock %}
 {% block content %}
-<section class="panel">
+<section class="panel"><div class="panel-body">
   <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:16px">
     <div>
       <h2 style="margin:0;font-size:18px">{{ examination.patient.full_name }}</h2>
@@ -12,7 +14,7 @@
     <div>
       <span class="badge badge-{{ examination.status }}">{{ examination.get_status_display }}</span>
       {% if can_amend %}<form method="post" action="{% url 'clinical:examination_amend' examination.pk %}" style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap">{% csrf_token %}<label class="sr-only" for="amendment-reason">Correction reason</label>{{ amendment_form.reason }}<button type="submit" class="btn">Record correction & reopen</button></form>{% endif %}
-      {% if can_complete %}<form method="post" style="display:inline" action="{% url 'clinical:visit_complete' examination.visit.pk %}" onsubmit="return confirm('Complete this visit?')">{% csrf_token %}<button type="submit" class="btn btn-primary">Complete visit</button></form>{% endif %}
+      {% if can_complete %}<form method="post" style="display:inline" action="{% url 'clinical:visit_complete' examination.visit.pk %}" data-confirm-submit data-confirm-title="Complete visit" data-confirm-message="Mark this clinic visit as completed?" data-confirm-action="Complete visit">{% csrf_token %}<button type="submit" class="btn btn-primary">Complete visit</button></form>{% endif %}
     </div>
   </div>
   <div class="review-grid">
@@ -211,9 +213,9 @@
   </div>
   <p class="muted" style="margin-top:8px;font-size:12px">Type: {{ prescription.get_prescription_type_display }} · Issue date: {{ prescription.issue_date|date:"d M Y" }} · Expires: {{ prescription.valid_until|date:"d M Y" }} · Status: {{ prescription.lifecycle_status_label }}</p>
   {% if prescription.status == 'draft' %}<p class="alert">Draft only. This prescription is not valid until a clinician reviews and issues it.</p>{% endif %}
-  {% if can_finalize_prescription %}<form method="post" action="{% url 'clinical:prescription_finalize' prescription.pk %}" onsubmit="return confirm('Issue this reviewed prescription? Its values will be locked in an immutable version.')">{% csrf_token %}<button type="submit" class="btn btn-primary">Review and issue prescription</button></form>{% endif %}
+  {% if can_finalize_prescription %}<form method="post" action="{% url 'clinical:prescription_finalize' prescription.pk %}" data-confirm-submit data-confirm-title="Issue prescription" data-confirm-message="Issue this reviewed prescription? Its values will be locked in an immutable version." data-confirm-action="Issue prescription">{% csrf_token %}<button type="submit" class="btn btn-primary">Review and issue prescription</button></form>{% endif %}
   {% if prescription_issues %}<h4>Issued versions</h4><ul class="clinical-readout">{% for issue in prescription_issues %}<li><a href="{% url 'clinical:prescription_print' prescription.pk %}?version={{ issue.version }}" target="_blank">Version {{ issue.version }} · issued {{ issue.issued_at|date:"d M Y H:i" }}</a>{% if issue.amendment %} · corrected by {{ issue.amendment.amended_by.get_full_name|default:issue.amendment.amended_by.username }}: {{ issue.amendment.reason }}{% endif %}</li>{% endfor %}</ul>{% endif %}
-  {% if perms.optical.add_opticalorder and prescription.status == 'active' %}<a href="{% url 'optical:order_create' prescription.pk %}" class="btn btn-primary">Create glasses order</a>{% endif %}
+  {% if perms.optical.add_opticalorder and prescription.status == 'active' %}<a href="{% url 'optical:order_create' prescription.pk %}" data-modal-trigger data-modal-size="lg" hx-get="{% url 'optical:order_create' prescription.pk %}" hx-target="#clinic-modal-content" hx-swap="innerHTML" class="btn btn-primary">Create glasses order</a>{% endif %}
   {% if perms.optical.view_opticalorder and prescription.optical_orders.exists %}<div class="table-wrap" style="margin-top:14px"><table class="data-table"><thead><tr><th>Related optical order</th><th>Date</th><th>Status</th><th>Total</th><th></th></tr></thead><tbody>{% for order in prescription.optical_orders.all %}<tr><td class="record-id">{{ order.order_number }}</td><td>{{ order.order_date|date:"d M Y" }}</td><td><span class="badge {{ order.status }}">{{ order.get_status_display }}</span></td><td>GHS {{ order.total }}</td><td><a class="btn btn-secondary btn-sm" href="{% url 'optical:order_detail' order.pk %}">View</a></td></tr>{% endfor %}</tbody></table></div>{% endif %}
 </section>
 {% endif %}
@@ -250,5 +252,5 @@
   <p><strong>Created by:</strong> {{ examination.created_by.get_full_name|default:examination.created_by.username }} · {{ examination.created_at|date:"d M Y H:i" }}</p>
   {% if examination.updated_by %}<p><strong>Last updated by:</strong> {{ examination.updated_by.get_full_name|default:examination.updated_by.username }} · {{ examination.updated_at|date:"d M Y H:i" }}</p>{% endif %}
   <a href="{% url 'clinical:consultation' visit_pk=examination.visit.pk %}" class="btn">Back to workspace</a>
-</section>
+</div></section>
 {% endblock %}

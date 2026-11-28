@@ -1,5 +1,6 @@
 {% extends "dashboard/base.html" %}
 {% block title %}Public request{% endblock %}
+{% block breadcrumb_current %}Request #{{ appointment_request.pk }}{% endblock %}
 {% block page_title %}Appointment request{% endblock %}
 {% block page_subtitle %}<p class="topbar-subtitle"><a href="{% url 'appointment:request_list' %}">Reception inbox</a> / Request {{ appointment_request.pk }}</p>{% endblock %}
 {% block content %}
@@ -14,11 +15,11 @@
       {% if shared_phone_matches|length > 1 %}<div class="alert warning" role="alert"><strong>Shared phone number.</strong> {{ shared_phone_matches|length }} patient records use this number. Confirm the visitor’s identity before matching; do not choose based on phone number alone.</div>{% endif %}
       {% if patient_candidates %}<div class="table-wrap"><table class="data-table"><thead><tr><th>Patient</th><th>Phone</th><th></th></tr></thead><tbody>{% for patient in patient_candidates %}<tr><td>{{ patient.patient_number }} · {{ patient.full_name }}</td><td>{{ patient.phone }}</td><td><form method="post" action="{% url 'appointment:request_match' appointment_request.pk %}">{% csrf_token %}<input type="hidden" name="patient" value="{{ patient.pk }}"><button class="btn btn-secondary btn-sm" type="submit">Match this patient</button></form></td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="muted">No likely match found from the supplied name and phone number. Search the patient directory before registering a new record.</p>{% endif %}
       <p><a class="btn btn-secondary" href="{% url 'patients:list' %}?q={{ appointment_request.phone|urlencode }}">Search patient directory</a></p>
-      {% if perms.patients.add_patient %}<a class="btn btn-primary" href="{% url 'appointment:request_register_patient' appointment_request.pk %}">Register as a new patient</a>{% endif %}
+      {% if perms.patients.add_patient %}<a class="btn btn-primary" data-modal-trigger data-modal-size="lg" hx-get="{% url 'appointment:request_register_patient' appointment_request.pk %}" hx-target="#clinic-modal-content" hx-swap="innerHTML" href="{% url 'appointment:request_register_patient' appointment_request.pk %}">Register as a new patient</a>{% endif %}
     </div>
   {% endif %}
   {% if scheduling_form and appointment_request.status == 'matched' %}<div class="form-section"><div class="form-section-heading"><h2>Confirm an available appointment</h2><p>Choose an available slot. If it conflicts, the request will remain here to try another time.</p></div>
-    <form method="post" action="{% url 'appointment:request_convert' appointment_request.pk %}" novalidate>{% csrf_token %}{{ scheduling_form.non_field_errors }}<div class="form-grid two-col">{% for field in scheduling_form %}<div class="field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div><div class="form-actions"><button class="btn btn-primary" type="submit">Confirm appointment</button></div></form>
+    <form method="post" action="{% url 'appointment:request_convert' appointment_request.pk %}" novalidate>{% csrf_token %}{{ scheduling_form.non_field_errors }}<div class="form-grid">{% for field in scheduling_form %}<div class="field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div><div class="form-actions"><button class="btn btn-primary" type="submit">Confirm appointment</button></div></form>
   </div>{% endif %}
   {% if appointment_request.status != 'converted' and appointment_request.status != 'closed' %}<form method="post" action="{% url 'appointment:request_close' appointment_request.pk %}" class="form-actions" data-confirm-submit data-confirm-title="Close this request?" data-confirm-message="This removes the request from the open reception queue.">{% csrf_token %}<button type="submit" class="btn btn-secondary">Close request</button></form>{% endif %}
 </section>

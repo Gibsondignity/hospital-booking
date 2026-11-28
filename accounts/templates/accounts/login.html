@@ -1,1 +1,466 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in | {{ clinic_configuration.name|default:"Eye Clinic" }}</title><style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#eef4f7;color:#183047;font:14px/1.5 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.card{width:min(420px,calc(100% - 32px));background:white;border:1px solid #dce6ee;border-radius:16px;padding:32px}h1{margin:0 0 4px;font-size:24px}.muted{color:#6c7e8d;margin-bottom:24px}label{display:block;font-weight:600;margin:14px 0 5px}.form-control{width:100%;padding:11px;border:1px solid #dce6ee;border-radius:8px;font:inherit}button{width:100%;margin-top:20px;padding:11px;background:#087e8b;color:white;border:0;border-radius:8px;font:inherit;font-weight:600}.errorlist{color:#bd3643;padding-left:18px}.brand{font-size:12px;text-transform:uppercase;letter-spacing:.12em;color:#087e8b;font-weight:700;margin-bottom:16px}</style></head><body><main class="card"><div class="brand">{{ clinic_configuration.name|default:"Eye Clinic" }}</div><h1>Staff sign in</h1><p class="muted">Access the clinic management system.</p><form method="post">{% csrf_token %}{{ form.non_field_errors }}{% for field in form %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{{ field.errors }}{% endfor %}<button type="submit">Sign in</button></form></main></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% if clinic_configuration and clinic_configuration.name|lower != "test clinic" %}
+    <title>Staff sign in | {{ clinic_configuration.name }}</title>
+  {% else %}
+    <title>Staff sign in | Clinic portal</title>
+  {% endif %}
+  <link rel="icon" href="data:,">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      color-scheme: light;
+      --primary: #1E3A8A;
+      --primary-dark: #172554;
+      --accent: #F59E0B;
+      --orange: #FF9F43;
+      --orange-hover: #F59E0B;
+      --orange-ink: #0F172A;
+      --orange-soft: #FFF7ED;
+      --bg: #F5F7FA;
+      --surface: #FFFFFF;
+      --surface-tint: #F8FAFC;
+      --ink: #1E293B;
+      --muted: #64748B;
+      --border: #E2E8F0;
+      --border-input: #CBD5E1;
+      --danger: #991B1B;
+      --danger-bg: #FEE2E2;
+      --focus: rgba(245, 158, 11, 0.45);
+      --shadow: 0 4px 12px rgba(30, 41, 59, 0.05), 0 20px 44px rgba(15, 23, 42, 0.08);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    body {
+      position: relative;
+      min-height: 100vh;
+      min-height: 100svh;
+      margin: 0;
+      padding: 24px;
+      display: grid;
+      place-items: center;
+      color: var(--ink);
+      background: var(--bg);
+      font: 16px/1.5 "Nunito", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      overflow-x: hidden;
+    }
+
+    /* Ambient floating clinic backdrop */
+    .ambient-bg {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 0;
+    }
+    .ambient-orb {
+      position: absolute;
+      border-radius: 999px;
+      filter: blur(64px);
+      opacity: 0.55;
+      will-change: transform;
+    }
+    .ambient-orb-1 {
+      width: 440px;
+      height: 440px;
+      top: -120px;
+      left: -80px;
+      background: radial-gradient(circle, rgba(30, 58, 138, 0.14), transparent 70%);
+      animation: orbFloatA 16s ease-in-out infinite alternate;
+    }
+    .ambient-orb-2 {
+      width: 420px;
+      height: 420px;
+      bottom: -140px;
+      right: -80px;
+      background: radial-gradient(circle, rgba(245, 158, 11, 0.16), transparent 70%);
+      animation: orbFloatB 18s ease-in-out infinite alternate;
+    }
+
+    @keyframes orbFloatA {
+      from { transform: translate3d(0, 0, 0) scale(1); }
+      to { transform: translate3d(36px, 28px, 0) scale(1.06); }
+    }
+    @keyframes orbFloatB {
+      from { transform: translate3d(0, 0, 0) scale(1); }
+      to { transform: translate3d(-32px, -24px, 0) scale(1.08); }
+    }
+
+    .login-shell {
+      position: relative;
+      z-index: 1;
+      width: min(100%, 460px);
+    }
+
+    .card {
+      position: relative;
+      overflow: hidden;
+      padding: clamp(28px, 5vw, 40px);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-top: 4px solid var(--accent);
+      border-radius: 16px;
+      box-shadow: var(--shadow);
+      animation: cardEnter 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    @keyframes cardEnter {
+      from { opacity: 0; transform: translate3d(0, 16px, 0) scale(0.985); }
+      to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+    }
+
+    @keyframes fadeSlideUp {
+      from { opacity: 0; transform: translate3d(0, 10px, 0); }
+      to { opacity: 1; transform: translate3d(0, 0, 0); }
+    }
+
+    @keyframes errorShake {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-5px); }
+      40% { transform: translateX(5px); }
+      60% { transform: translateX(-3px); }
+      80% { transform: translateX(3px); }
+    }
+
+    .brand-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding-bottom: 20px;
+      margin-bottom: 24px;
+      border-bottom: 1px solid var(--border);
+      animation: fadeSlideUp 420ms cubic-bezier(0.22, 1, 0.36, 1) 60ms both;
+    }
+
+    .brand-mark {
+      width: 44px;
+      height: 44px;
+      border-radius: 11px;
+      background: var(--orange-soft);
+      border: 1px solid #FED7AA;
+      color: var(--primary);
+      display: grid;
+      place-items: center;
+      flex: none;
+      overflow: hidden;
+      transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 240ms ease;
+    }
+    .card:hover .brand-mark {
+      transform: scale(1.04);
+      box-shadow: 0 4px 12px rgba(245, 158, 11, 0.18);
+    }
+    .brand-mark svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .brand-mark img { width: 100%; height: 100%; object-fit: cover; }
+
+    .brand-copy { min-width: 0; }
+    .brand-name {
+      margin: 0;
+      color: var(--primary);
+      font-size: 1.0625rem;
+      font-weight: 700;
+      line-height: 1.25;
+    }
+    .brand-sub {
+      margin: 2px 0 0;
+      color: var(--muted);
+      font-size: 0.875rem;
+      line-height: 1.3;
+    }
+
+    .login-head {
+      margin-bottom: 24px;
+      animation: fadeSlideUp 420ms cubic-bezier(0.22, 1, 0.36, 1) 120ms both;
+    }
+    h1 {
+      margin: 0;
+      color: var(--primary);
+      font-size: clamp(1.75rem, 4vw, 2rem);
+      font-weight: 700;
+      line-height: 1.2;
+      letter-spacing: -0.02em;
+    }
+    .login-subtitle {
+      margin: 6px 0 0;
+      color: var(--muted);
+      font-size: 0.9375rem;
+      line-height: 1.45;
+    }
+
+    form {
+      display: grid;
+      gap: 16px;
+      animation: fadeSlideUp 420ms cubic-bezier(0.22, 1, 0.36, 1) 180ms both;
+    }
+
+    .field label {
+      display: block;
+      margin: 0 0 8px;
+      color: var(--ink);
+      font-size: 1rem;
+      font-weight: 600;
+      line-height: 1.35;
+    }
+
+    .input-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .form-control {
+      width: 100%;
+      min-height: 48px;
+      padding: 10px 14px;
+      color: var(--ink);
+      background: var(--surface);
+      border: 1px solid var(--border-input);
+      border-radius: 8px;
+      outline: none;
+      font: inherit;
+      font-size: 1rem;
+      line-height: 1.45;
+      transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+    }
+    .input-wrap.has-toggle .form-control {
+      padding-right: 46px;
+    }
+    .form-control:hover { border-color: #94A3B8; }
+    .form-control:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px var(--focus);
+    }
+
+    .pw-toggle {
+      position: absolute;
+      right: 6px;
+      width: 36px;
+      height: 36px;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--muted);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      padding: 0;
+      margin: 0;
+      box-shadow: none;
+      transition: background-color 140ms ease, color 140ms ease;
+    }
+    .pw-toggle:hover { background: var(--surface-tint); color: var(--primary); }
+    .pw-toggle:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+    .pw-toggle svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+    .errorlist {
+      list-style: none;
+      margin: 6px 0 0;
+      padding: 0;
+      color: #B91C1C;
+      font-size: 0.9375rem;
+      font-weight: 500;
+    }
+
+    .non-field-errors {
+      padding: 12px 14px;
+      color: var(--danger);
+      background: var(--danger-bg);
+      border: 1px solid #FECACA;
+      border-radius: 8px;
+      font-size: 0.9375rem;
+      animation: errorShake 360ms ease-in-out;
+    }
+    .non-field-errors ul { margin: 0; padding-left: 18px; }
+
+    .submit-btn {
+      width: 100%;
+      min-height: 48px;
+      margin-top: 8px;
+      padding: 12px 18px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      color: var(--orange-ink);
+      background: var(--orange);
+      border: 1px solid var(--orange);
+      border-radius: 8px;
+      font: inherit;
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 2px 6px rgba(245, 158, 11, 0.25);
+      transition: background-color 160ms ease, border-color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+    }
+    .submit-btn svg {
+      width: 18px;
+      height: 18px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .submit-btn:hover {
+      background: var(--orange-hover);
+      border-color: var(--orange-hover);
+      box-shadow: 0 6px 16px rgba(245, 158, 11, 0.3);
+    }
+    .submit-btn:hover svg { transform: translateX(3px); }
+    .submit-btn:active { transform: translateY(1px); }
+    .submit-btn:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+    .submit-btn:disabled { opacity: 0.7; cursor: wait; }
+
+    .card-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-top: 24px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      font-size: 0.875rem;
+      color: var(--muted);
+      animation: fadeSlideUp 420ms cubic-bezier(0.22, 1, 0.36, 1) 240ms both;
+    }
+    .security-note {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin: 0;
+    }
+    .security-note svg {
+      width: 16px;
+      height: 16px;
+      color: var(--primary);
+      flex: none;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .back-link {
+      color: var(--primary);
+      font-weight: 600;
+      text-decoration: none;
+      transition: color 140ms ease;
+    }
+    .back-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+    @media (max-width: 480px) {
+      body { padding: 16px; }
+      .card { border-radius: 12px; padding: 24px 16px; }
+      .card-footer { flex-direction: column; align-items: flex-start; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .ambient-orb, .card, .brand-row, .login-head, form, .card-footer, .non-field-errors {
+        animation: none !important;
+      }
+      *, *::before, *::after {
+        scroll-behavior: auto !important;
+        transition-duration: .01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="ambient-orb ambient-orb-1"></div>
+    <div class="ambient-orb ambient-orb-2"></div>
+  </div>
+
+  <main class="login-shell">
+    <section class="card" aria-labelledby="login-title">
+      <div class="brand-row">
+        <span class="brand-mark" aria-hidden="true">
+          {% if clinic_configuration.logo %}
+            <img src="{{ clinic_configuration.logo.url }}" alt="">
+          {% else %}
+            <svg viewBox="0 0 24 24">
+              <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/>
+              <circle cx="12" cy="12" r="3"/>
+            </svg>
+          {% endif %}
+        </span>
+        <div class="brand-copy">
+          {% if clinic_configuration and clinic_configuration.name|lower != "test clinic" %}
+            <p class="brand-name">{{ clinic_configuration.name }}</p>
+          {% else %}
+            <p class="brand-name">Eye Clinic</p>
+          {% endif %}
+          <p class="brand-sub">Clinic staff workspace</p>
+        </div>
+      </div>
+
+      <div class="login-head">
+        <h1 id="login-title">Staff sign in</h1>
+        <p class="login-subtitle">Enter your credentials to access patient care, appointments, and optical operations.</p>
+      </div>
+
+      <form method="post" id="login-form">
+        {% csrf_token %}
+        {% if form.non_field_errors %}<div class="non-field-errors" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+        {% for field in form %}
+          <div class="field">
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            <div class="input-wrap{% if field.field.widget.input_type == 'password' %} has-toggle{% endif %}">
+              {{ field }}
+              {% if field.field.widget.input_type == 'password' %}
+                <button type="button" class="pw-toggle" data-pw-toggle aria-label="Show password" aria-pressed="false">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="3"/></svg>
+                </button>
+              {% endif %}
+            </div>
+            {{ field.errors }}
+          </div>
+        {% endfor %}
+        <button type="submit" class="submit-btn" id="login-submit">
+          <span>Sign in to workspace</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
+        </button>
+      </form>
+
+      <div class="card-footer">
+        <p class="security-note">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5.2c0 4.6 3 7.8 7 9.8 4-2 7-5.2 7-9.8V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg>
+          <span>Authorised clinic staff only</span>
+        </p>
+        <a class="back-link" href="{% url 'public_site:home' %}">← Clinic website</a>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (() => {
+      const form = document.getElementById('login-form');
+      const submitBtn = document.getElementById('login-submit');
+      const toggle = document.querySelector('[data-pw-toggle]');
+      if (toggle) {
+        const input = toggle.parentElement.querySelector('input');
+        toggle.addEventListener('click', () => {
+          const showing = input.type === 'text';
+          input.type = showing ? 'password' : 'text';
+          toggle.setAttribute('aria-pressed', String(!showing));
+          toggle.setAttribute('aria-label', showing ? 'Show password' : 'Hide password');
+        });
+      }
+      if (form && submitBtn) {
+        form.addEventListener('submit', () => {
+          submitBtn.disabled = true;
+          const label = submitBtn.querySelector('span');
+          if (label) label.textContent = 'Signing in…';
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

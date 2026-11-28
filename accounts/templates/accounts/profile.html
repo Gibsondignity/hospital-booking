@@ -1,1 +1,24 @@
-{% extends "dashboard/base.html" %}{% block page_title %}My profile{% endblock %}{% block content %}<section class="panel"><div class="meta"><div><span class="muted">Name</span><strong>{{ user.get_full_name|default:user.username }}</strong></div><div><span class="muted">Role</span><strong>{{ user.get_role_display }}</strong></div><div><span class="muted">Email</span><strong>{{ user.email|default:"Not provided" }}</strong></div><div><span class="muted">Phone</span><strong>{{ user.phone|default:"Not provided" }}</strong></div></div></section>{% endblock %}
+{% extends "dashboard/base.html" %}
+{% block title %}My profile{% endblock %}
+{% block breadcrumb_current %}My profile{% endblock %}
+{% block page_title %}My profile{% endblock %}
+{% block page_subtitle %}<p class="topbar-subtitle">Your clinic account details and assigned role.</p>{% endblock %}
+{% block content %}
+<section class="panel">
+  <div class="panel-body">
+    <div class="profile-heading">
+      <div>
+        <h2>{{ user.get_full_name|default:user.username }}</h2>
+        <span class="muted">{{ user.username }}</span>
+      </div>
+      <span class="badge active">{{ user.get_role_display }}</span>
+    </div>
+    <div class="meta">
+      <div><span class="muted">Name</span><strong>{{ user.get_full_name|default:user.username }}</strong></div>
+      <div><span class="muted">Role</span><strong>{{ user.get_role_display }}</strong></div>
+      <div><span class="muted">Email</span><strong>{{ user.email|default:"Not provided" }}</strong></div>
+      <div><span class="muted">Phone</span><strong>{{ user.phone|default:"Not provided" }}</strong></div>
+    </div>
+  </div>
+</section>
+{% endblock %}

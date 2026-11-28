@@ -1,12 +1,113 @@
 {% extends "dashboard/base.html" %}
 {% block extra_head %}{% include "optical/_head.html" %}{% endblock %}
+{% block title %}Optical orders{% endblock %}
+{% block breadcrumb_current %}Optical orders{% endblock %}
 {% block page_title %}Optical orders{% endblock %}
 {% block page_subtitle %}<p class="topbar-subtitle">Search and track every glasses order through collection.</p>{% endblock %}
+
 {% block content %}
   {% include "optical/_nav.html" %}
   <section class="panel table-panel">
-    <div class="toolbar"><div class="toolbar-copy"><h2>Order register</h2><p>Search by order number, patient name, record number, or phone.</p></div><div class="toolbar-actions"><button type="button" class="btn btn-secondary" data-modal-template="#optical-order-filter-modal" aria-haspopup="dialog">Search &amp; filter</button></div></div>
-    <template id="optical-order-filter-modal"><section class="modal-panel" role="document" aria-labelledby="clinic-modal-title"><header class="modal-heading"><h2 id="clinic-modal-title">Search optical orders</h2><button class="icon-button modal-close" type="button" data-modal-close aria-label="Close dialog">×</button></header><div class="modal-body"><form method="get" class="filter-form" data-modal-form><label>Search<input type="search" name="q" value="{{ query }}" placeholder="Order, patient, record, or phone"></label><label>Status<select name="status"><option value="">All statuses</option>{% for value,label in status_choices %}<option value="{{ value }}" {% if selected_status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label><label>Optician<select name="optician"><option value="">All opticians</option>{% for person in opticians %}<option value="{{ person.pk }}" {% if selected_optician == person.pk|stringformat:"s" %}selected{% endif %}>{{ person }}</option>{% endfor %}</select></label><label>Order date<input type="date" name="date" value="{{ selected_date }}"></label><input type="hidden" name="page" value="{{ page_obj.number }}"><div class="form-actions"><button class="btn btn-secondary" type="button" data-modal-close>Cancel</button><button class="btn btn-primary" type="submit">Apply filters</button></div></form></div></section></template>
-    <div class="table-wrap"><table class="data-table"><thead><tr><th>Order #</th><th>Patient</th><th>Frame / lens</th><th>Ordered</th><th>Expected</th><th>Status</th><th>Total</th><th></th></tr></thead><tbody>{% for order in page_obj %}<tr><td><a class="record-id" href="{% url 'optical:order_detail' order.pk %}">{{ order.order_number }}</a></td><td><div class="patient-cell"><a href="{{ order.patient.get_absolute_url }}">{{ order.patient.full_name }}</a><span>{{ order.patient.patient_number }} · {{ order.patient.phone }}</span></div></td><td>{% with item=order.items.all.0 %}{% if item %}{% if item.patient_supplied_frame %}Patient frame{% else %}{{ item.frame.brand }} {{ item.frame.name }}{% endif %}<span class="cell-secondary">{{ item.lens_product.name }}{% if order.items.count > 1 %} · +{{ order.items.count|add:"-1" }} pair{% endif %}</span>{% else %}—{% endif %}{% endwith %}</td><td>{{ order.order_date|date:"d M Y" }}</td><td>{{ order.expected_ready_date|date:"d M Y"|default:"—" }}</td><td><span class="badge {{ order.status }}">{{ order.get_status_display }}</span>{% if order.is_overdue %}<span class="cell-secondary" style="color:var(--red)">Overdue</span>{% endif %}</td><td class="currency">GHS {{ order.total }}</td><td><a class="btn btn-secondary btn-sm" href="{% url 'optical:order_detail' order.pk %}">View</a></td></tr>{% empty %}<tr><td colspan="8" class="table-empty-cell"><div class="empty-state"><strong>No optical orders found</strong><p>Orders created from finalized prescriptions will appear here.</p></div></td></tr>{% endfor %}</tbody></table></div>{% include "shared/pagination.html" %}
+    <div class="register-head">
+      <div class="register-title-group">
+        <h2 class="panel-title">Optical orders register</h2>
+        <span class="register-count">{{ page_obj.paginator.count }} matching order{{ page_obj.paginator.count|pluralize }}</span>
+      </div>
+      <div class="register-tools">
+        <button class="btn btn-secondary btn-sm filter-collapse-btn" type="button" data-filter-toggle aria-expanded="{% if query or selected_status or selected_optician or selected_date or ready_only == '1' %}true{% else %}false{% endif %}" aria-controls="optical-order-filter-strip">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg>
+          <span>Filters</span>
+        </button>
+      </div>
+    </div>
+
+    <form method="get" action="{% url 'optical:order_list' %}" class="filter-strip{% if query or selected_status or selected_optician or selected_date or ready_only == '1' %} is-open{% endif %}" id="optical-order-filter-strip" role="search">
+      <div class="filter-grid">
+        <div class="filter-field filter-search-col">
+          <label for="opt-q">Search optical orders</label>
+          <input id="opt-q" type="search" name="q" value="{{ query }}" placeholder="Order #, patient name, patient number, or phone">
+        </div>
+        <div class="filter-field">
+          <label for="opt-status">Status</label>
+          <select id="opt-status" name="status">
+            <option value="">All statuses</option>
+            {% for value,label in status_choices %}
+              <option value="{{ value }}" {% if selected_status == value %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="filter-field">
+          <label for="opt-optician">Optician</label>
+          <select id="opt-optician" name="optician">
+            <option value="">All opticians</option>
+            {% for person in opticians %}
+              <option value="{{ person.pk }}" {% if selected_optician == person.pk|stringformat:"s" %}selected{% endif %}>{{ person }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="filter-field">
+          <label for="opt-date">Order date</label>
+          <input id="opt-date" type="date" name="date" value="{{ selected_date }}">
+        </div>
+      </div>
+      <div class="filter-actions">
+        <button class="btn btn-primary" type="submit">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg>
+          <span>Apply filters</span>
+        </button>
+        <a class="btn btn-secondary" href="{% url 'optical:order_list' %}">Clear</a>
+      </div>
+    </form>
+
+    {% if query or selected_status or selected_optician or selected_date or ready_only == '1' %}
+      <div class="active-filters" aria-label="Active filters">
+        <span>Active filters:</span>
+        {% if ready_only == '1' %}<span class="filter-chip">Ready for collection</span>{% endif %}
+        {% if query %}<span class="filter-chip">Search: {{ query }}</span>{% endif %}
+        {% if selected_status %}<span class="filter-chip">Status: {{ selected_status|title }}</span>{% endif %}
+        {% if selected_date %}<span class="filter-chip">Order date: {{ selected_date }}</span>{% endif %}
+      </div>
+    {% endif %}
+
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Order #</th>
+            <th>Patient</th>
+            <th>Frame / lens</th>
+            <th>Ordered</th>
+            <th>Expected</th>
+            <th>Status</th>
+            <th>Total</th>
+            <th class="numeric">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for order in page_obj %}
+            <tr>
+              <td><a class="record-id" href="{% url 'optical:order_detail' order.pk %}">{{ order.order_number }}</a></td>
+              <td><div class="patient-cell"><a href="{{ order.patient.get_absolute_url }}">{{ order.patient.full_name }}</a><span>{{ order.patient.patient_number }} · {{ order.patient.phone }}</span></div></td>
+              <td>{% with item=order.items.all.0 %}{% if item %}{% if item.patient_supplied_frame %}Patient frame{% else %}{{ item.frame.brand }} {{ item.frame.name }}{% endif %}<span class="cell-secondary">{{ item.lens_product.name }}{% if order.items.count > 1 %} · +{{ order.items.count|add:"-1" }} pair{% endif %}</span>{% else %}—{% endif %}{% endwith %}</td>
+              <td>{{ order.order_date|date:"d M Y" }}</td>
+              <td>{{ order.expected_ready_date|date:"d M Y"|default:"—" }}</td>
+              <td><span class="badge {{ order.status }}">{{ order.get_status_display }}</span>{% if order.is_overdue %}<span class="cell-secondary" style="color:var(--danger)">Overdue</span>{% endif %}</td>
+              <td class="currency">GHS {{ order.total }}</td>
+              <td class="numeric">
+                <div class="table-actions">
+                  {% if order.status == 'ready' and perms.optical.collect_optical_order %}
+                    <a class="btn btn-primary btn-sm" data-modal-trigger data-modal-size="md" hx-get="{% url 'optical:order_collect' order.pk %}" hx-target="#clinic-modal-content" hx-swap="innerHTML" href="{% url 'optical:order_collect' order.pk %}">Collect</a>
+                  {% endif %}
+                  <a class="btn btn-secondary btn-sm" href="{% url 'optical:order_detail' order.pk %}">Details</a>
+                </div>
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="8" class="table-empty-cell"><div class="empty-state"><strong>No optical orders found</strong><p>Orders created from finalized prescriptions will appear here.</p></div></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% include "shared/pagination.html" %}
   </section>
 {% endblock %}

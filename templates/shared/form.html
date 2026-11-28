@@ -1,5 +1,7 @@
 {% extends base_template|default:"dashboard/base.html" %}
 
+{% block title %}{{ page_title }}{% endblock %}
+{% block breadcrumb_current %}{{ breadcrumb_current|default:page_title }}{% endblock %}
 {% block page_title %}{{ page_title }}{% endblock %}
 {% block page_subtitle %}<p class="topbar-subtitle">Enter the required information below. Fields marked with an asterisk are required.</p>{% endblock %}
 
@@ -23,8 +25,8 @@
           {% endfor %}
         </div>
       </div>
-      <div class="form-actions">
-        {% if modal_request %}<button class="btn btn-secondary" type="button" data-modal-close>Cancel</button>{% else %}<a class="btn btn-secondary" href="javascript:history.back()">Cancel</a>{% endif %}
+      <div class="form-actions modal-footer">
+        {% if modal_request %}<button class="btn btn-cancel" type="button" data-modal-close>Cancel</button>{% else %}<a class="btn btn-secondary" href="javascript:history.back()">Cancel</a>{% endif %}
         <button type="submit" class="btn btn-primary">{{ submit_label|default:"Save" }}</button>
       </div>
     </form>

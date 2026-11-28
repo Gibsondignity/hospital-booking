@@ -94,6 +94,7 @@ def optical_dashboard(request):
 def renewal_worklist(request):
     today = timezone.localdate()
     selected_filter = request.GET.get("filter", "due_soon")
+    query = request.GET.get("q", "").strip()
     rows = CollectionRecordLine.objects.select_related(
         "collection_record__patient", "collection_record__handed_over_by",
         "order_item__order", "previous_cycle",
@@ -110,6 +111,13 @@ def renewal_worklist(request):
     else:
         selected_filter = "due_soon"
         rows = rows.due_soon(days=60, on_date=today).order_by("renewal_due_date", "pk")
+    if query:
+        rows = rows.filter(
+            Q(collection_record__patient__first_name__icontains=query)
+            | Q(collection_record__patient__last_name__icontains=query)
+            | Q(collection_record__patient__patient_number__icontains=query)
+            | Q(frame_model__icontains=query)
+        )
     page = Paginator(rows, 30).get_page(request.GET.get("page"))
     from clinical.models import ClinicalExamination, EyeglassPrescription
     prescription_cache = {}
@@ -123,8 +131,14 @@ def renewal_worklist(request):
                 issues__isnull=False,
             ).select_related("patient").order_by("-issue_date", "-pk").first()
         line.renewal_prescription = prescription_cache[patient_id]
+    filters = request.GET.copy()
+    filters.pop("page", None)
     return render(request, "optical/renewal_worklist.html", {
-        "page_obj": page, "counts": counts, "selected_filter": selected_filter,
+        "page_obj": page,
+        "counts": counts,
+        "selected_filter": selected_filter,
+        "query": query,
+        "pagination_query": filters.urlencode(),
     })
 
 
@@ -230,7 +244,7 @@ def order_create(request, prescription_pk):
     return render_dashboard_form(request, "optical/order_form.html", {
         "order_form": order_form, "item_form": item_form, "prescription": prescription,
         "frames": Frame.objects.active().select_related("category").order_by("-quantity_in_stock", "brand", "name"),
-        "expired": expired, "renewal_of": renewal_of, "page_title": "Create glasses order",
+        "expired": expired, "renewal_of": renewal_of, "page_title": "Create glasses order", "modal_size": "lg",
     })
 
 
@@ -263,7 +277,7 @@ def order_edit(request, pk):
         else:
             messages.success(request, "Order details and pricing updated.")
             return form_saved_response(request, reverse("optical:order_detail", kwargs={"pk": pk}))
-    return render_dashboard_form(request, "optical/order_edit.html", {"form": form, "order": order, "page_title": f"Edit {order.order_number}"})
+    return render_dashboard_form(request, "optical/order_edit.html", {"form": form, "order": order, "page_title": f"Edit {order.order_number}", "modal_size": "lg"})
 
 
 @clinic_permission_required("optical.add_opticalorderitem")
@@ -282,7 +296,7 @@ def order_item_add(request, pk):
         else:
             messages.success(request, "Additional pair added.")
             return form_saved_response(request, reverse("optical:order_detail", kwargs={"pk": order.pk}))
-    return render_dashboard_form(request, "optical/order_item_form.html", {"form": form, "order": order, "prescription": order.prescription, "frames": Frame.objects.active().select_related("category"), "page_title": "Add another pair"})
+    return render_dashboard_form(request, "optical/order_item_form.html", {"form": form, "order": order, "prescription": order.prescription, "frames": Frame.objects.active().select_related("category"), "page_title": "Add another pair", "modal_size": "lg"})
 
 
 @clinic_permission_required("optical.delete_opticalorderitem")
@@ -472,15 +486,55 @@ def stock_adjust(request):
 
 @clinic_permission_required("optical.view_inventorymovement")
 def stock_movements(request):
-    movements = InventoryMovement.objects.select_related("frame", "order", "user")[:100]
-    return render(request, "optical/stock_movements.html", {"movements": movements})
+    movements = InventoryMovement.objects.select_related("frame", "order", "user")
+    query = request.GET.get("q", "").strip()
+    movement_type = request.GET.get("movement_type", "").strip()
+    if query:
+        movements = movements.filter(
+            Q(frame__sku__icontains=query)
+            | Q(frame__brand__icontains=query)
+            | Q(frame__name__icontains=query)
+            | Q(order__order_number__icontains=query)
+            | Q(notes__icontains=query)
+        )
+    if movement_type in InventoryMovement.MovementType.values:
+        movements = movements.filter(movement_type=movement_type)
+    movements = movements[:100]
+    return render(request, "optical/stock_movements.html", {
+        "movements": movements,
+        "query": query,
+        "selected_type": movement_type,
+        "movement_type_choices": InventoryMovement.MovementType.choices,
+    })
 
 
 @clinic_permission_required("optical.view_lensproduct")
 def lens_list(request):
     lenses = LensProduct.objects.prefetch_related("available_features")
+    query = request.GET.get("q", "").strip()
+    lens_type = request.GET.get("lens_type", "").strip()
+    status = request.GET.get("status", "").strip()
+    if query:
+        lenses = lenses.filter(
+            Q(code__icontains=query)
+            | Q(name__icontains=query)
+            | Q(material__icontains=query)
+        )
+    if lens_type in LensProduct.LensType.values:
+        lenses = lenses.filter(lens_type=lens_type)
+    if status == "active":
+        lenses = lenses.filter(is_active=True)
+    elif status == "inactive":
+        lenses = lenses.filter(is_active=False)
     features = LensFeature.objects.all()
-    return render(request, "optical/lens_list.html", {"lenses": lenses, "features": features})
+    return render(request, "optical/lens_list.html", {
+        "lenses": lenses,
+        "features": features,
+        "query": query,
+        "selected_type": lens_type,
+        "selected_status": status,
+        "lens_type_choices": LensProduct.LensType.choices,
+    })
 
 
 @clinic_permission_required("optical.add_lensproduct")
@@ -505,7 +559,25 @@ def feature_create(request):
 
 @clinic_permission_required("optical.view_opticallab")
 def lab_list(request):
-    return render(request, "optical/lab_list.html", {"labs": OpticalLab.objects.all()})
+    labs = OpticalLab.objects.all()
+    query = request.GET.get("q", "").strip()
+    status = request.GET.get("status", "").strip()
+    if query:
+        labs = labs.filter(
+            Q(name__icontains=query)
+            | Q(contact_person__icontains=query)
+            | Q(phone__icontains=query)
+            | Q(email__icontains=query)
+        )
+    if status == "active":
+        labs = labs.filter(is_active=True)
+    elif status == "inactive":
+        labs = labs.filter(is_active=False)
+    return render(request, "optical/lab_list.html", {
+        "labs": labs,
+        "query": query,
+        "selected_status": status,
+    })
 
 
 @clinic_permission_required("optical.add_opticallab")

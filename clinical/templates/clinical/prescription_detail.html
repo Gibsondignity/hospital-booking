@@ -1,5 +1,7 @@
 {% extends "dashboard/base.html" %}{% load static clinical_values %}
 {% block extra_head %}<link rel="stylesheet" href="{% static 'clinical/clinical.css' %}">{% endblock %}
+{% block title %}{{ prescription.prescription_number }}{% endblock %}
+{% block breadcrumb_current %}{{ prescription.prescription_number }}{% endblock %}
 {% block page_title %}Prescription · {{ prescription.prescription_number }}{% endblock %}
 {% block page_subtitle %}<p class="topbar-subtitle">{{ prescription.patient.patient_number }} · {{ prescription.get_prescription_type_display }}</p>{% endblock %}
 {% block content %}
@@ -22,9 +24,9 @@
   {% endwith %}
   {% else %}
   <header class="record-heading"><div><h2>{{ prescription.patient.full_name }}</h2><p>{{ prescription.patient.patient_number }} · {{ prescription.get_prescription_type_display }}</p></div><span class="badge">Draft · not issued</span></header>
-  <p>This prescription has not been issued. It is visible only to its authorized clinical team.</p>
+  <div class="panel-body"><p style="margin-top:0">This prescription has not been issued. It is visible only to its authorized clinical team.</p></div>
   <dl class="record-meta"><div><dt>Prescription</dt><dd>{{ prescription.prescription_number }}</dd></div><div><dt>Prescriber</dt><dd>{{ prescription.prescriber.get_full_name|default:prescription.prescriber.username }}</dd></div></dl>
   {% endif %}
-  {% with order=prescription.optical_orders.first %}{% if order %}<a class="btn" href="{% url 'optical:order_detail' order.pk %}">Open {{ order.order_number }}</a>{% elif not issue and perms.optical.add_opticalorder and prescription.status == 'active' %}<a class="btn btn-primary" href="{% url 'optical:order_create' prescription.pk %}">Create optical order</a>{% endif %}{% endwith %}
+  {% with order=prescription.optical_orders.first %}{% if order or not issue and perms.optical.add_opticalorder and prescription.status == 'active' %}<div class="panel-body">{% if order %}<a class="btn btn-secondary" href="{% url 'optical:order_detail' order.pk %}">Open {{ order.order_number }}</a>{% elif not issue and perms.optical.add_opticalorder and prescription.status == 'active' %}<a class="btn btn-primary" data-modal-trigger data-modal-size="lg" hx-get="{% url 'optical:order_create' prescription.pk %}" hx-target="#clinic-modal-content" hx-swap="innerHTML" href="{% url 'optical:order_create' prescription.pk %}">Create optical order</a>{% endif %}</div>{% endif %}{% endwith %}
 </section>
 {% endblock %}

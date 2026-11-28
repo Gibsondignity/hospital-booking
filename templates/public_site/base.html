@@ -1,36 +1,52 @@
 {% load static %}<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="Contact {{ clinic_configuration.name|default:'your eye clinic' }} or request an appointment.">
-  <title>{% block title %}Eye care and appointments{% endblock %} · {{ clinic_configuration.name|default:"Eye clinic" }}</title>
-  <link rel="icon" href="data:,"><link rel="stylesheet" href="{% static 'public_site/site.css' %}">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Contact Eye Solutions or request an appointment.">
+  <title>{% block title %}Eye exams and prescription glasses{% endblock %} · Eye Solutions</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="{% static 'public_site/site.css' %}?v=20261127n">
+  <script src="{% static 'public_site/motion.js' %}?v=20261127b" defer></script>
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to content</a>
 <header class="site-header">
   <div class="header-inner">
-    <a class="brand" href="{% url 'public_site:home' %}" aria-label="{{ clinic_configuration.name|default:'Eye clinic' }} home">
-      {% if clinic_configuration.logo %}<img class="brand-logo" src="{{ clinic_configuration.logo.url }}" alt="" width="44" height="44" fetchpriority="high">{% else %}<span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M4 24s7.3-12 20-12 20 12 20 12-7.3 12-20 12S4 24 4 24Z"/><circle cx="24" cy="24" r="6"/></svg></span>{% endif %}
-      <span>{{ clinic_configuration.name|default:"Eye clinic" }}</span>
+    <a class="brand" href="{% url 'public_site:home' %}" aria-label="Eye Solutions home">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 48 48"><path d="M4 24s7.3-12 20-12 20 12 20 12-7.3 12-20 12S4 24 4 24Z"/><circle cx="24" cy="24" r="6"/></svg>
+      </span>
+      <span class="brand-name">Eye Solutions</span>
     </a>
     <nav class="main-nav" aria-label="Main navigation">
       <a href="{% url 'public_site:home' %}" {% if request.resolver_match.url_name == 'home' %}aria-current="page"{% endif %}>Home</a>
-      <a href="{% url 'public_site:services' %}" {% if active_section == 'services' %}aria-current="page"{% endif %}>Services</a>
-      <a href="{% url 'public_site:about' %}" {% if active_section == 'about' %}aria-current="page"{% endif %}>About the clinic</a>
-      <a href="{% url 'public_site:contact' %}" {% if active_section == 'contact' %}aria-current="page"{% endif %}>Contact & location</a>
-      <a class="nav-cta" href="{% url 'public_site:request_appointment' %}">Request an appointment</a>
+      <a href="{% url 'public_site:contact' %}" {% if active_section == 'contact' %}aria-current="page"{% endif %}>Contact</a>
     </nav>
   </div>
 </header>
 <main id="main">{% block content %}{% endblock %}</main>
 <footer class="site-footer">
-  <div class="footer-inner">
-    <div><a class="footer-brand" href="{% url 'public_site:home' %}">{{ clinic_configuration.name|default:"Eye clinic" }}</a><p>For appointment availability and service information, contact reception.</p></div>
-    <div class="footer-contact"><strong>Contact reception</strong>{% if clinic_configuration.phone %}<a href="tel:{{ clinic_configuration.phone }}">{{ clinic_configuration.phone }}</a>{% endif %}{% if clinic_configuration.email %}<a href="mailto:{{ clinic_configuration.email }}">{{ clinic_configuration.email }}</a>{% endif %}{% if clinic_configuration.address %}<span>{{ clinic_configuration.address }}{% if clinic_configuration.city %}, {{ clinic_configuration.city }}{% endif %}{% if clinic_configuration.region %}, {{ clinic_configuration.region }}{% endif %}</span>{% endif %}</div>
-    <div class="footer-links"><a href="{% url 'public_site:services' %}">Services</a><a href="{% url 'public_site:about' %}">About the clinic</a><a href="{% url 'public_site:contact' %}">Contact & location</a></div>
+  <div class="footer-inner public-footer-inner">
+    <div class="footer-brand-block">
+      <a class="footer-brand" href="{% url 'public_site:home' %}">
+        <svg class="footer-eye-mark" viewBox="0 0 48 48" aria-hidden="true"><path d="M3 24s7.5-12 21-12 21 12 21 12-7.5 12-21 12S3 24 3 24Z"/><circle cx="24" cy="24" r="6"/></svg>
+        <span>Eye Solutions</span>
+      </a>
+      <p>Your vision. Our priority.</p>
+    </div>
+    <nav class="footer-links" aria-label="Footer navigation">
+      <a href="{% url 'public_site:home' %}">Home</a>
+      <a href="{% url 'public_site:contact' %}">Contact</a>
+    </nav>
+    <div class="footer-contact" aria-label="Clinic contact details">
+      <a href="tel:+233302664363">030 266 4363</a>
+      <a href="tel:+233550719972">0550719972</a>
+      {% if clinic_configuration.email %}<a href="mailto:{{ clinic_configuration.email }}">{{ clinic_configuration.email }}</a>{% endif %}
+      {% if clinic_configuration.address or clinic_configuration.city or clinic_configuration.region %}<span>{% if clinic_configuration.address %}{{ clinic_configuration.address }}{% endif %}{% if clinic_configuration.city %}{% if clinic_configuration.address %}, {% endif %}{{ clinic_configuration.city }}{% endif %}{% if clinic_configuration.region %}{% if clinic_configuration.address or clinic_configuration.city %}, {% endif %}{{ clinic_configuration.region }}{% endif %}</span>{% endif %}
+    </div>
+    <svg class="footer-eye-art" viewBox="0 0 560 180" aria-hidden="true"><path d="M0 155C125 155 175 18 316 18s154 104 244 104"/><path d="M0 168c131 0 186-111 316-111s151 91 244 91"/><path d="M332 111c37-26 68-39 103-39s65 13 103 39c-38 25-68 39-103 39s-66-14-103-39Z"/><circle cx="435" cy="111" r="23"/></svg>
   </div>
-  <div class="footer-bottom">© {% now "Y" %} {{ clinic_configuration.name|default:"Eye clinic" }}</div>
 </footer>
 </body>
 </html>
