@@ -14,11 +14,12 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from django.conf import settings
 from django.db import OperationalError, close_old_connections, transaction
 from django.db.models import F, Q
+from django.contrib.auth.hashers import check_password, make_password
 from django.utils import timezone
 
 from patients.models import Patient
 
-from .models import ClinicConfiguration, SMSDeliveryReport, SMSOutboxMessage
+from .models import ClinicConfiguration, SMSDeliveryReport, SMSOutboxMessage, SecurityCodeChallenge
 from .services import normalise_ghana_phone, send_sms, valid_ghana_phone
 
 logger = logging.getLogger(__name__)
@@ -29,6 +30,8 @@ RETRY_BASE_SECONDS = 30
 RETRY_MAX_SECONDS = 300
 WEB_WORKERS = 2
 WEB_MAX_IN_FLIGHT = 6
+CLINIC_BRAND = "Eye Solutions"
+CLINIC_PHONE_TEXT = "030 266 4363 or 0550719972"
 
 _executor = None
 _executor_lock = threading.Lock()
@@ -37,21 +40,12 @@ _in_flight = threading.BoundedSemaphore(WEB_MAX_IN_FLIGHT)
 
 def enqueue_patient_welcome(patient):
     """Create the patient-scoped welcome event inside the registration transaction."""
-    clinic = ClinicConfiguration.active()
     recipient = normalise_ghana_phone(patient.phone)
-    message = ""
-    reason = ""
-    if not patient.sms_opt_in:
-        reason = "Patient has not agreed to receive SMS messages."
-    elif not valid_ghana_phone(recipient):
-        reason = "The patient's current phone number is not a valid Ghana number."
-    elif not clinic:
-        reason = "The active clinic configuration is missing."
-    else:
-        message = (
-            f"Welcome to {clinic.name}. Your patient number is {patient.patient_number}. "
-            f"For appointments, call {clinic.phone}."
-        )
+    reason = "The patient's current phone number is not a valid Ghana number." if not valid_ghana_phone(recipient) else ""
+    message = (
+        f"Welcome to {CLINIC_BRAND}. Your patient number is {patient.patient_number}. "
+        f"For appointments, call 030 266 4363 or 0550719972."
+    )
 
     row, created = SMSOutboxMessage.objects.get_or_create(
         event_key=f"patient-welcome:{patient.pk}",
@@ -69,6 +63,142 @@ def enqueue_patient_welcome(patient):
     return row
 
 
+def derive_security_code(challenge_id):
+    """Derive a cryptographically unpredictable code without persisting its plaintext."""
+    key = settings.SECRET_KEY.encode("utf-8")
+    digest = hmac.new(key, f"eye-solutions-security-code:{challenge_id}".encode("ascii"), hashlib.sha256).digest()
+    return f"{int.from_bytes(digest[:8], 'big') % 100_000_000:08d}"
+
+
+def enqueue_security_code(*, user, purpose, phone):
+    """Create a hash-only, five-minute challenge and queue its SMS after commit."""
+    from datetime import timedelta
+
+    from .services import normalise_ghana_phone
+
+    normalized_phone = normalise_ghana_phone(phone)
+    now = timezone.now()
+    with transaction.atomic():
+        SecurityCodeChallenge.objects.filter(
+            user=user,
+            purpose=purpose,
+            used_at__isnull=True,
+            invalidated_at__isnull=True,
+        ).update(invalidated_at=now)
+        challenge_id = uuid4()
+        code_hash = make_password(derive_security_code(challenge_id))
+        challenge = SecurityCodeChallenge.objects.create(
+            id=challenge_id,
+            user=user,
+            purpose=purpose,
+            phone=normalized_phone,
+            code_hash=code_hash,
+            expires_at=now + timedelta(minutes=5),
+        )
+        row = SMSOutboxMessage.objects.create(
+            event_key=f"security-code:{challenge.pk}",
+            event=SMSOutboxMessage.Event.SECURITY_CODE,
+            security_challenge=challenge,
+            recipient=normalized_phone,
+            message="",
+            status=SMSOutboxMessage.Status.QUEUED,
+        )
+        transaction.on_commit(lambda message_id=row.pk: submit_sms_work(message_id))
+    return challenge
+
+
+def _queue_message(*, event_key, event, message, recipient, patient=None, appointment_request=None, appointment=None, reason=""):
+    recipient = normalise_ghana_phone(recipient)
+    if not reason and not valid_ghana_phone(recipient):
+        reason = "Recipient is not a valid Ghana phone number."
+    row, created = SMSOutboxMessage.objects.get_or_create(
+        event_key=event_key,
+        defaults={
+            "patient": patient,
+            "appointment_request": appointment_request,
+            "appointment": appointment,
+            "event": event,
+            "recipient": recipient if valid_ghana_phone(recipient) else "",
+            "message": message,
+            "status": SMSOutboxMessage.Status.SUPPRESSED if reason else SMSOutboxMessage.Status.QUEUED,
+            "suppressed_reason": reason,
+        },
+    )
+    if created and row.status == SMSOutboxMessage.Status.QUEUED:
+        transaction.on_commit(lambda message_id=row.pk: submit_sms_work(message_id))
+    return row
+
+
+def enqueue_appointment_request_messages(appointment_request):
+    """Queue the visitor acknowledgement and reception notice once per request."""
+    date_text = appointment_request.preferred_date.strftime("%d %b %Y")
+    time_text = appointment_request.preferred_time.strftime("%H:%M") if appointment_request.preferred_time else "a time to be agreed"
+    patient_message = (
+        f"Eye Solutions: We received your appointment request for {date_text} at {time_text}. "
+        f"Reception will confirm your requested time. Call {CLINIC_PHONE_TEXT} for help."
+    )
+    patient_recipient = normalise_ghana_phone(appointment_request.phone)
+    patient_reason = "The request phone number is not a valid Ghana number." if not valid_ghana_phone(patient_recipient) else ""
+    patient_row = _queue_message(
+        event_key=f"appointment-request-ack:{appointment_request.pk}",
+        event=SMSOutboxMessage.Event.APPOINTMENT_REQUEST_ACK,
+        message=patient_message,
+        recipient=patient_recipient,
+        appointment_request=appointment_request,
+        reason=patient_reason,
+    )
+
+    from .models import MessagingSecuritySettings
+
+    destination = normalise_ghana_phone(MessagingSecuritySettings.current().appointment_notification_phone)
+    notice = (
+        f"Eye Solutions: New appointment request #{appointment_request.pk} from "
+        f"{appointment_request.contact_name} ({patient_recipient}) for {date_text} at {time_text}. "
+        "Review the reception inbox."
+    )
+    notice_reason = "Appointment notification destination is not configured." if not destination else ""
+    staff_row = _queue_message(
+        event_key=f"appointment-request-notice:{appointment_request.pk}",
+        event=SMSOutboxMessage.Event.APPOINTMENT_REQUEST_NOTICE,
+        message=notice,
+        recipient=destination,
+        appointment_request=appointment_request,
+        reason=notice_reason,
+    )
+    return patient_row, staff_row
+
+
+def enqueue_appointment_status_message(appointment, event):
+    """Queue one patient notice after a confirmation or cancellation succeeds."""
+    date_text = appointment.appointment_date.strftime("%d %b %Y")
+    time_text = appointment.appointment_time.strftime("%H:%M")
+    if event == SMSOutboxMessage.Event.APPOINTMENT_CONFIRMED:
+        message = (
+            f"Eye Solutions: Your appointment is confirmed for {date_text} at {time_text}. "
+            f"For help, call {CLINIC_PHONE_TEXT}."
+        )
+        key_prefix = "appointment-confirmed"
+    elif event == SMSOutboxMessage.Event.APPOINTMENT_CANCELLED:
+        message = (
+            f"Eye Solutions: Your appointment on {date_text} at {time_text} has been cancelled. "
+            f"For help, call {CLINIC_PHONE_TEXT}."
+        )
+        key_prefix = "appointment-cancelled"
+    else:
+        raise ValueError("Unsupported appointment SMS event.")
+    recipient = normalise_ghana_phone(appointment.patient.phone)
+    reason = "The patient's current phone number is not a valid Ghana number." if not valid_ghana_phone(recipient) else ""
+    return _queue_message(
+        event_key=f"{key_prefix}:{appointment.pk}",
+        event=event,
+        message=message,
+        recipient=recipient,
+        patient=appointment.patient,
+        appointment=appointment,
+        reason=reason,
+    )
+
+
 def _clinic_timezone(clinic):
     try:
         return ZoneInfo(clinic.timezone if clinic else "Africa/Accra")
@@ -82,8 +212,8 @@ def _clinic_datetime(now, clinic):
 
 def _renewal_message(patient, due_date, clinic):
     return (
-        f"Your glasses review at {clinic.name} is due on {due_date:%d %b %Y}. "
-        f"Please call {clinic.phone} to arrange a visit."
+        f"Your glasses review at {CLINIC_BRAND} is due on {due_date:%d %b %Y}. "
+        f"Please call {CLINIC_PHONE_TEXT} to arrange a visit."
     )
 
 
@@ -310,16 +440,18 @@ def _process_result(row, token, result):
 
 
 def process_outbox_message(message_id):
-    """Claim, recheck consent/contact, then perform network I/O outside transactions."""
+    """Claim, validate the current recipient, then send outside transactions."""
     close_old_connections()
     try:
         token = claim_outbox_message(message_id)
         if token is None:
             return None
-        row = SMSOutboxMessage.objects.select_related("patient").get(pk=message_id)
-        patient = row.patient
+        row = SMSOutboxMessage.objects.select_related(
+            "patient", "appointment_request", "appointment", "appointment__patient", "security_challenge__user",
+        ).get(pk=message_id)
         clinic = ClinicConfiguration.active()
         if row.event == SMSOutboxMessage.Event.GLASSES_RENEWAL:
+            patient = row.patient
             state, detail, recipient, message = _renewal_dispatch_state(row, patient, clinic, timezone.now())
             if state == "defer":
                 due_date = row.renewal_due_date
@@ -340,11 +472,12 @@ def process_outbox_message(message_id):
                     suppressed_reason=detail,
                 )
                 return SMSOutboxMessage.Status.SUPPRESSED
-        else:
-            if not patient.sms_opt_in:
+        elif row.event == SMSOutboxMessage.Event.PATIENT_WELCOME:
+            patient = row.patient
+            if not patient:
                 _complete_claim(
                     row.pk, token, status=SMSOutboxMessage.Status.SUPPRESSED,
-                    suppressed_reason="Patient has not agreed to receive SMS messages.",
+                    suppressed_reason="The patient record is no longer available.",
                 )
                 return SMSOutboxMessage.Status.SUPPRESSED
             recipient = normalise_ghana_phone(patient.phone)
@@ -354,33 +487,109 @@ def process_outbox_message(message_id):
                     suppressed_reason="The patient's current phone number is not a valid Ghana number.",
                 )
                 return SMSOutboxMessage.Status.SUPPRESSED
-            if not clinic:
+            message = (
+                f"Welcome to {CLINIC_BRAND}. Your patient number is {patient.patient_number}. "
+                "For appointments, call 030 266 4363 or 0550719972."
+            )
+        elif row.event == SMSOutboxMessage.Event.APPOINTMENT_REQUEST_ACK:
+            if not row.appointment_request:
                 _complete_claim(
                     row.pk, token, status=SMSOutboxMessage.Status.SUPPRESSED,
-                    suppressed_reason="The active clinic configuration is missing.",
+                    suppressed_reason="The appointment request is no longer available.",
                 )
                 return SMSOutboxMessage.Status.SUPPRESSED
-            message = (
-                f"Welcome to {clinic.name}. Your patient number is {patient.patient_number}. "
-                f"For appointments, call {clinic.phone}."
+            recipient = normalise_ghana_phone(row.appointment_request.phone)
+            message = row.message
+        elif row.event == SMSOutboxMessage.Event.APPOINTMENT_REQUEST_NOTICE:
+            recipient = normalise_ghana_phone(row.recipient)
+            message = row.message
+        elif row.event == SMSOutboxMessage.Event.SECURITY_CODE:
+            challenge = row.security_challenge
+            if not challenge or challenge.used_at or challenge.invalidated_at or challenge.code_verified_at or challenge.expires_at <= timezone.now():
+                _complete_claim(
+                    row.pk, token, status=SMSOutboxMessage.Status.SUPPRESSED,
+                    suppressed_reason="The security code is no longer valid.",
+                )
+                return SMSOutboxMessage.Status.SUPPRESSED
+            user = challenge.user
+            if not user.is_active or (
+                challenge.purpose == SecurityCodeChallenge.Purpose.PASSWORD_RESET
+                and normalise_ghana_phone(user.phone) != challenge.phone
+            ):
+                _complete_claim(
+                    row.pk, token, status=SMSOutboxMessage.Status.SUPPRESSED,
+                    suppressed_reason="The account or verified phone changed before delivery.",
+                )
+                return SMSOutboxMessage.Status.SUPPRESSED
+            if challenge.purpose == SecurityCodeChallenge.Purpose.PASSWORD_RESET and not user.phone_verified_at:
+                _complete_claim(
+                    row.pk, token, status=SMSOutboxMessage.Status.SUPPRESSED,
+                    suppressed_reason="The recovery phone is not verified.",
+                )
+                return SMSOutboxMessage.Status.SUPPRESSED
+            code = derive_security_code(challenge.pk)
+            if not check_password(code, challenge.code_hash):
+                _complete_claim(
+                    row.pk, token, status=SMSOutboxMessage.Status.SUPPRESSED,
+                    suppressed_reason="The queued security code could not be verified.",
+                )
+                return SMSOutboxMessage.Status.SUPPRESSED
+            recipient = challenge.phone
+            if challenge.purpose == SecurityCodeChallenge.Purpose.PASSWORD_RESET:
+                message = f"Eye Solutions password reset code: {code}. It expires in 5 minutes. If you didn’t request it, ignore this message."
+            else:
+                message = f"Eye Solutions recovery phone verification code: {code}. It expires in 5 minutes."
+        elif row.event in {SMSOutboxMessage.Event.APPOINTMENT_CONFIRMED, SMSOutboxMessage.Event.APPOINTMENT_CANCELLED}:
+            appointment = row.appointment
+            patient = appointment.patient if appointment else row.patient
+            if not patient:
+                _complete_claim(
+                    row.pk, token, status=SMSOutboxMessage.Status.SUPPRESSED,
+                    suppressed_reason="The appointment patient record is no longer available.",
+                )
+                return SMSOutboxMessage.Status.SUPPRESSED
+            recipient = normalise_ghana_phone(patient.phone)
+            message = row.message
+        else:
+            _complete_claim(
+                row.pk, token, status=SMSOutboxMessage.Status.SUPPRESSED,
+                suppressed_reason="The SMS event is not supported.",
             )
+            return SMSOutboxMessage.Status.SUPPRESSED
+
+        if not valid_ghana_phone(recipient):
+            _complete_claim(
+                row.pk, token, status=SMSOutboxMessage.Status.SUPPRESSED,
+                suppressed_reason="Recipient is not a valid Ghana phone number.",
+            )
+            return SMSOutboxMessage.Status.SUPPRESSED
+        if not message:
+            _complete_claim(
+                row.pk, token, status=SMSOutboxMessage.Status.SUPPRESSED,
+                suppressed_reason="The SMS message body is unavailable.",
+            )
+            return SMSOutboxMessage.Status.SUPPRESSED
+        update_fields = {
+            "recipient": recipient,
+            "attempts": F("attempts") + 1,
+            "updated_at": timezone.now(),
+        }
+        if row.event != SMSOutboxMessage.Event.SECURITY_CODE:
+            update_fields["message"] = message
         changed = SMSOutboxMessage.objects.filter(
             pk=row.pk,
             status=SMSOutboxMessage.Status.SENDING,
             claim_token=token,
-        ).update(
-            recipient=recipient,
-            message=message,
-            attempts=F("attempts") + 1,
-            updated_at=timezone.now(),
-        )
+        ).update(**update_fields)
         if not changed:
             return None
         row.recipient = recipient
         row.message = message
         sender = (
             clinic.sms_sender_name
-            or getattr(settings, "ARKESEL_SENDER_ID", "")
+            if clinic else ""
+        ) or (
+            getattr(settings, "ARKESEL_SENDER_ID", "")
             or getattr(settings, "ARKESSEL_SENDER_ID", "")
         )
         try:

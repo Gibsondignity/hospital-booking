@@ -1,0 +1,18 @@
+{% extends base_template|default:"dashboard/base.html" %}
+{% block title %}Verify recovery phone{% endblock %}
+{% block breadcrumb_current %}Verify recovery phone{% endblock %}
+{% block page_title %}Verify recovery phone{% endblock %}
+{% block page_subtitle %}<p class="topbar-subtitle">Enter the 8-digit SMS code within five minutes.</p>{% endblock %}
+{% block content %}
+<section class="panel form-card">
+  <form method="post" action="{{ request.get_full_path }}" novalidate>
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    <div class="form-section">
+      <div class="form-section-heading"><h2>Confirm phone ownership</h2><p>Your number becomes a recovery phone only after successful verification.</p></div>
+      <div class="form-grid">{% for field in form %}{% include "shared/field.html" with field=field %}{% endfor %}</div>
+    </div>
+    <div class="form-actions"><a class="btn btn-secondary" href="{% url 'accounts:profile' %}">Cancel</a><button class="btn btn-primary" type="submit">Verify phone</button></div>
+  </form>
+</section>
+{% endblock %}

@@ -10,8 +10,10 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from clinic.auth import clinic_permission_required
+from clinic.models import SMSOutboxMessage
 from clinic.services import log_event
 from clinic.services import normalise_ghana_phone
+from clinic.sms import enqueue_appointment_status_message
 from dashboard.modal import form_saved_response, render_dashboard_form
 from patients.forms import PatientForm
 from patients.models import Patient
@@ -94,6 +96,10 @@ def appointment_status(request, pk):
         return redirect("appointment:list")
     appointment.status = new_status
     appointment.save(update_fields=["status", "updated_at"])
+    if new_status == Appointment.Status.CONFIRMED:
+        enqueue_appointment_status_message(appointment, SMSOutboxMessage.Event.APPOINTMENT_CONFIRMED)
+    elif new_status == Appointment.Status.CANCELLED:
+        enqueue_appointment_status_message(appointment, SMSOutboxMessage.Event.APPOINTMENT_CANCELLED)
     log_event(actor=request.user, action="appointment.status_changed", resource=appointment, metadata={"status": new_status})
     messages.success(request, "Appointment status updated.")
     return redirect("appointment:list")
@@ -256,11 +262,13 @@ def appointment_request_convert(request, pk):
                         appointment_time=form.cleaned_data["appointment_time"],
                         practitioner=form.cleaned_data["practitioner"],
                         appointment_type=form.cleaned_data["appointment_type"],
+                        status=Appointment.Status.CONFIRMED,
                         created_by=request.user,
                         public_request=locked_request,
                     )
                     appointment.full_clean()
                     appointment.save()
+                    enqueue_appointment_status_message(appointment, SMSOutboxMessage.Event.APPOINTMENT_CONFIRMED)
                     locked_request.status = AppointmentRequest.Status.CONVERTED
                     locked_request.handled_by = request.user
                     locked_request.save(update_fields=["status", "handled_by", "updated_at"])

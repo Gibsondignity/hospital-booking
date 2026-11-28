@@ -6,7 +6,9 @@ from django.urls import reverse
 from django.utils import timezone
 
 from clinic.test_helpers import ClinicTestCase
-from clinic.models import SMSOutboxMessage
+from clinic.models import MessagingSecuritySettings, SMSOutboxMessage
+from clinic.services import SMSResult
+from clinic.sms import enqueue_appointment_request_messages, enqueue_appointment_status_message, process_outbox_message
 from visits.models import Visit
 
 from .forms import AppointmentForm
@@ -141,7 +143,7 @@ class PublicClinicWebsiteTests(ClinicTestCase):
         self.assertEqual(reverse("dashboard:home"), "/dashboard/")
         home = self.client.get("/")
         self.assertEqual(home.status_code, 200)
-        self.assertContains(home, "Accra Eye Clinic")
+        self.assertContains(home, "Eye Solutions")
         self.assertContains(home, "1 Clinic Road")
         self.assertContains(home, "viewport")
         self.assertNotContains(home, "Streamline Care")
@@ -165,11 +167,85 @@ class PublicClinicWebsiteTests(ClinicTestCase):
         appointment_request = AppointmentRequest.objects.get()
         self.assertEqual(appointment_request.phone, "+233247001122")
         self.assertEqual(appointment_request.status, AppointmentRequest.Status.NEW)
+        self.assertTrue(SMSOutboxMessage.objects.filter(event_key=f"appointment-request-ack:{appointment_request.pk}").exists())
+        self.assertTrue(SMSOutboxMessage.objects.filter(event_key=f"appointment-request-notice:{appointment_request.pk}").exists())
         acknowledgement = self.client.get(reverse("public_site:request_received"))
         self.assertContains(acknowledgement, "not a confirmed appointment")
         self.assertNotContains(acknowledgement, "Mabel Asante")
         self.assertNotContains(acknowledgement, appointment_request.phone)
         self.assertEqual(Appointment.objects.count(), 0)
+
+    def test_public_request_queues_acknowledgement_and_configured_staff_notice_after_commit(self):
+        MessagingSecuritySettings.objects.create(appointment_notification_phone="024 123 4567")
+        with patch("clinic.sms.submit_sms_work") as submit, patch("clinic.sms.send_sms") as send, self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(reverse("public_site:request_appointment"), self._request_data())
+        self.assertRedirects(response, reverse("public_site:request_received"), fetch_redirect_response=False)
+        appointment_request = AppointmentRequest.objects.get()
+        acknowledgement = SMSOutboxMessage.objects.get(
+            event=SMSOutboxMessage.Event.APPOINTMENT_REQUEST_ACK,
+            appointment_request=appointment_request,
+        )
+        staff_notice = SMSOutboxMessage.objects.get(
+            event=SMSOutboxMessage.Event.APPOINTMENT_REQUEST_NOTICE,
+            appointment_request=appointment_request,
+        )
+        self.assertEqual(acknowledgement.status, SMSOutboxMessage.Status.QUEUED)
+        self.assertEqual(acknowledgement.recipient, "+233247001122")
+        self.assertIn("Reception will confirm your requested time", acknowledgement.message)
+        self.assertNotIn("confirmed for", acknowledgement.message)
+        self.assertEqual(staff_notice.status, SMSOutboxMessage.Status.QUEUED)
+        self.assertEqual(staff_notice.recipient, "+233241234567")
+        self.assertNotIn("Eye examination", staff_notice.message)
+        self.assertNotIn("diagnos", staff_notice.message.lower())
+        self.assertEqual(submit.call_count, 2)
+        send.assert_not_called()
+
+    def test_outbox_worker_dispatches_request_and_confirmation_messages_via_mock_provider(self):
+        MessagingSecuritySettings.objects.create(appointment_notification_phone="0241234567")
+        appointment_request = AppointmentRequest.objects.create(
+            contact_name="Mabel Asante",
+            phone="+233247001122",
+            preferred_service="Eye examination",
+            preferred_date=timezone.localdate() + timedelta(days=3),
+            preferred_time="10:30",
+        )
+        appointment_request.refresh_from_db()
+        patient = self.make_patient(phone="+233247001122", sms_opt_in=False)
+        appointment = self.make_appointment(
+            patient=patient,
+            appointment_date=appointment_request.preferred_date,
+            appointment_time="10:30",
+            status=Appointment.Status.CONFIRMED,
+        )
+        appointment.refresh_from_db()
+        with patch("clinic.sms.submit_sms_work"), patch("clinic.sms.send_sms", return_value=SMSResult("accepted", "arkesel", "accepted", "mock-reference")) as provider:
+            acknowledgement, staff_notice = enqueue_appointment_request_messages(appointment_request)
+            confirmation = enqueue_appointment_status_message(appointment, SMSOutboxMessage.Event.APPOINTMENT_CONFIRMED)
+            for row in (acknowledgement, staff_notice, confirmation):
+                self.assertEqual(process_outbox_message(row.pk), "accepted")
+                row.refresh_from_db()
+                self.assertEqual(row.status, SMSOutboxMessage.Status.ACCEPTED)
+
+        self.assertEqual(provider.call_count, 3)
+        self.assertEqual(provider.call_args_list[0].kwargs["recipient"], "+233247001122")
+        self.assertIn("Reception will confirm your requested time", provider.call_args_list[0].kwargs["message"])
+        self.assertNotIn("confirmed for", provider.call_args_list[0].kwargs["message"])
+        self.assertEqual(provider.call_args_list[1].kwargs["recipient"], "+233241234567")
+        self.assertNotIn("Eye examination", provider.call_args_list[1].kwargs["message"])
+        confirmation_message = provider.call_args_list[2].kwargs["message"]
+        self.assertIn("is confirmed for", confirmation_message)
+        self.assertIn(appointment.appointment_date.strftime("%d %b %Y"), confirmation_message)
+        self.assertIn(appointment.appointment_time.strftime("%H:%M"), confirmation_message)
+
+    def test_public_appointment_form_is_rate_limited_by_ip(self):
+        MessagingSecuritySettings.objects.create(public_form_max_submissions=3)
+        url = reverse("public_site:request_appointment")
+        for suffix in range(3):
+            response = self.client.post(url, self._request_data(phone=f"02470011{suffix:02d}"))
+            self.assertEqual(response.status_code, 302)
+        blocked = self.client.post(url, self._request_data(phone="0247001199"))
+        self.assertEqual(blocked.status_code, 429)
+        self.assertContains(blocked, "Too many submissions", status_code=429)
 
     def test_request_inbox_is_available_to_reception_but_not_other_staff(self):
         anonymous = self.client.get(reverse("appointment:request_list"))
@@ -197,25 +273,57 @@ class PublicClinicWebsiteTests(ClinicTestCase):
         convert_url = reverse("appointment:request_convert", args=[appointment_request.pk])
         response = self.client.post(convert_url, self._schedule_data())
         self.assertEqual(response.status_code, 302)
-        self.assertFalse(SMSOutboxMessage.objects.filter(patient=patient).exists())
+        confirmation = SMSOutboxMessage.objects.get(patient=patient, event=SMSOutboxMessage.Event.APPOINTMENT_CONFIRMED)
+        self.assertIn("appointment is confirmed", confirmation.message.lower())
         repeated = self.client.post(convert_url, self._schedule_data())
         self.assertEqual(repeated.status_code, 302)
         self.assertEqual(repeated.url, reverse("appointment:request_detail", args=[appointment_request.pk]))
         appointment_request.refresh_from_db()
         appointment = Appointment.objects.get(public_request=appointment_request)
+        self.assertEqual(appointment.status, Appointment.Status.CONFIRMED)
         self.assertEqual(appointment.patient, patient)
         self.assertEqual(Appointment.objects.filter(public_request=appointment_request).count(), 1)
         self.assertEqual(appointment_request.status, AppointmentRequest.Status.CONVERTED)
+        self.assertEqual(SMSOutboxMessage.objects.filter(event=SMSOutboxMessage.Event.APPOINTMENT_CONFIRMED, appointment=appointment).count(), 1)
         check_in = reverse("appointment:check_in", args=[appointment.pk])
         self.client.post(check_in)
         self.client.post(check_in)
         self.assertEqual(Visit.objects.filter(appointment=appointment).count(), 1)
 
-    def test_new_patient_registration_is_the_only_public_request_sms_trigger(self):
-        appointment_request = AppointmentRequest.objects.create(**{
-            **self._request_data(phone="0247001133", contact_name="New Patient"),
-            "preferred_date": timezone.localdate() + timedelta(days=4),
-        })
+    def test_confirmation_and_cancellation_queue_patient_messages_after_success(self):
+        appointment = self.make_appointment()
+        appointment.refresh_from_db()
+        self.client.force_login(self.receptionist)
+        with patch("clinic.sms.submit_sms_work") as submit:
+            with self.captureOnCommitCallbacks(execute=True):
+                confirmed = self.client.post(reverse("appointment:status", args=[appointment.pk]), {"status": Appointment.Status.CONFIRMED})
+            self.assertEqual(confirmed.status_code, 302)
+            confirmation = SMSOutboxMessage.objects.get(appointment=appointment, event=SMSOutboxMessage.Event.APPOINTMENT_CONFIRMED)
+            self.assertEqual(confirmation.status, SMSOutboxMessage.Status.QUEUED)
+            self.assertIn(appointment.appointment_date.strftime("%d %b %Y"), confirmation.message)
+            self.assertIn(appointment.appointment_time.strftime("%H:%M"), confirmation.message)
+            self.assertEqual(submit.call_count, 1)
+
+            with self.captureOnCommitCallbacks(execute=True):
+                cancelled = self.client.post(reverse("appointment:status", args=[appointment.pk]), {"status": Appointment.Status.CANCELLED})
+            self.assertEqual(cancelled.status_code, 302)
+            cancellation = SMSOutboxMessage.objects.get(appointment=appointment, event=SMSOutboxMessage.Event.APPOINTMENT_CANCELLED)
+            self.assertIn("has been cancelled", cancellation.message)
+            self.assertEqual(submit.call_count, 2)
+
+            with self.captureOnCommitCallbacks(execute=True):
+                self.client.post(reverse("appointment:status", args=[appointment.pk]), {"status": Appointment.Status.CONFIRMED})
+            self.assertEqual(SMSOutboxMessage.objects.filter(appointment=appointment).count(), 2)
+            self.assertEqual(submit.call_count, 2)
+
+    def test_public_request_then_patient_registration_queues_each_distinct_message_once(self):
+        MessagingSecuritySettings.objects.create(appointment_notification_phone="0241234567")
+        request_data = self._request_data(phone="0247001133", contact_name="New Patient", preferred_date=(timezone.localdate() + timedelta(days=4)).isoformat())
+        with patch("clinic.sms.submit_sms_work") as request_submit, self.captureOnCommitCallbacks(execute=True):
+            request_response = self.client.post(reverse("public_site:request_appointment"), request_data)
+        self.assertRedirects(request_response, reverse("public_site:request_received"), fetch_redirect_response=False)
+        self.assertEqual(request_submit.call_count, 2)
+        appointment_request = AppointmentRequest.objects.get()
         self.client.force_login(self.receptionist)
         data = {
             "first_name": "New", "last_name": "Patient", "date_of_birth": "1992-06-12",
@@ -238,7 +346,14 @@ class PublicClinicWebsiteTests(ClinicTestCase):
         self.assertEqual(outbox.status, SMSOutboxMessage.Status.QUEUED)
         self.assertEqual(outbox.recipient, "+233247001133")
         self.client.post(reverse("appointment:request_convert", args=[appointment_request.pk]), self._schedule_data(appointment_date=(timezone.localdate() + timedelta(days=4)).isoformat()))
-        self.assertEqual(SMSOutboxMessage.objects.filter(patient=patient).count(), 1)
+        self.assertEqual(SMSOutboxMessage.objects.filter(patient=patient).count(), 2)
+        self.assertEqual(SMSOutboxMessage.objects.get(patient=patient, event=SMSOutboxMessage.Event.PATIENT_WELCOME).message,
+                         f"Welcome to Eye Solutions. Your patient number is {patient.patient_number}. For appointments, call 030 266 4363 or 0550719972.")
+        self.assertEqual(SMSOutboxMessage.objects.filter(appointment_request=appointment_request).count(), 2)
+        self.assertEqual(SMSOutboxMessage.objects.filter(appointment_request=appointment_request, event=SMSOutboxMessage.Event.APPOINTMENT_REQUEST_ACK).count(), 1)
+        self.assertEqual(SMSOutboxMessage.objects.filter(appointment_request=appointment_request, event=SMSOutboxMessage.Event.APPOINTMENT_REQUEST_NOTICE).count(), 1)
+        self.assertEqual(SMSOutboxMessage.objects.filter(appointment=Appointment.objects.get(public_request=appointment_request), event=SMSOutboxMessage.Event.APPOINTMENT_CONFIRMED).count(), 1)
+        self.assertEqual(SMSOutboxMessage.objects.filter(appointment_request=appointment_request).values("event_key").distinct().count(), 2)
         self.assertEqual(Appointment.objects.filter(public_request=appointment_request, patient=patient).count(), 1)
 
     def test_slot_conflict_keeps_request_available_for_another_time(self):

@@ -1,12 +1,17 @@
 """Small reusable services shared across clinic modules."""
 
+import hashlib
+import hmac
+import ipaddress
 import logging
 import re
 from dataclasses import dataclass
+from datetime import timedelta
 
 import requests
 from django.conf import settings
 from django.db import transaction
+from django.utils import timezone
 
 from .models import AuditLog, IdentifierSequence
 
@@ -59,6 +64,193 @@ def normalise_ghana_phone(phone):
 
 def valid_ghana_phone(phone):
     return bool(PHONE_E164_GHANA.fullmatch(normalise_ghana_phone(phone)))
+
+
+def _throttle_bucket(scope, key, *, create=False, now=None):
+    """Return a row locked for update without storing the original identifier."""
+    from .models import SecurityThrottleBucket
+
+    if not key:
+        return None
+    now = now or timezone.now()
+    digest = hmac.new(
+        settings.SECRET_KEY.encode("utf-8"),
+        f"{scope}:{key}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    queryset = SecurityThrottleBucket.objects.select_for_update()
+    bucket = queryset.filter(scope=scope, key_digest=digest).first()
+    if bucket is None and create:
+        SecurityThrottleBucket.objects.get_or_create(
+            scope=scope,
+            key_digest=digest,
+            defaults={"window_started_at": now},
+        )
+        bucket = queryset.get(scope=scope, key_digest=digest)
+    if bucket and now >= bucket.window_started_at + timedelta(minutes=_throttle_window(scope)):
+        bucket.window_started_at = now
+        bucket.attempt_count = 0
+        bucket.blocked_until = None
+        bucket.save(update_fields=["window_started_at", "attempt_count", "blocked_until", "updated_at"])
+    elif bucket and bucket.blocked_until and bucket.blocked_until <= now:
+        bucket.blocked_until = None
+        bucket.attempt_count = 0
+        bucket.window_started_at = now
+        bucket.save(update_fields=["window_started_at", "attempt_count", "blocked_until", "updated_at"])
+    return bucket
+
+
+def _throttle_window(scope):
+    from .models import MessagingSecuritySettings
+
+    limits = MessagingSecuritySettings.current()
+    return limits.login_window_minutes if scope.startswith("login_") else limits.public_form_window_minutes
+
+
+def _request_ip(request):
+    remote_addr = (request.META.get("REMOTE_ADDR") or "unknown").strip()
+    trusted = set(getattr(settings, "TRUSTED_PROXY_IPS", ()))
+    try:
+        remote_ip = str(ipaddress.ip_address(remote_addr))
+    except ValueError:
+        return remote_addr[:64]
+    if remote_ip not in trusted:
+        return remote_ip
+
+    forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "")
+    chain = [part.strip() for part in forwarded.split(",") if part.strip()]
+    chain.append(remote_ip)
+    for candidate in reversed(chain):
+        try:
+            normalized = str(ipaddress.ip_address(candidate))
+        except ValueError:
+            continue
+        if normalized in trusted:
+            continue
+        return normalized
+    return remote_ip
+
+
+def normalized_login_username(value):
+    return str(value or "").strip().casefold()[:150]
+
+
+def login_is_throttled(request, username):
+    """Check both IP and normalized username; errors remain account-agnostic."""
+    from .models import MessagingSecuritySettings
+
+    limits = MessagingSecuritySettings.current()
+    now = timezone.now()
+    keys = [("login_ip", _request_ip(request))]
+    username = normalized_login_username(username)
+    if username:
+        keys.append(("login_username", username))
+    with transaction.atomic():
+        for scope, key in keys:
+            bucket = _throttle_bucket(scope, key, now=now)
+            if bucket and bucket.blocked_until and bucket.blocked_until > now:
+                return True
+            if bucket and bucket.attempt_count >= limits.login_max_attempts:
+                return True
+    return False
+
+
+def record_failed_login(request, username):
+    """Count a failed login against its client IP and normalized username."""
+    from .models import MessagingSecuritySettings
+
+    limits = MessagingSecuritySettings.current()
+    now = timezone.now()
+    keys = [("login_ip", _request_ip(request))]
+    username = normalized_login_username(username)
+    if username:
+        keys.append(("login_username", username))
+    with transaction.atomic():
+        for scope, key in keys:
+            bucket = _throttle_bucket(scope, key, create=True, now=now)
+            bucket.attempt_count += 1
+            if bucket.attempt_count >= limits.login_max_attempts:
+                bucket.blocked_until = now + timedelta(minutes=limits.login_cooldown_minutes)
+            bucket.save(update_fields=["attempt_count", "blocked_until", "updated_at"])
+
+
+def clear_login_failures(request, username):
+    keys = [("login_ip", _request_ip(request))]
+    username = normalized_login_username(username)
+    if username:
+        keys.append(("login_username", username))
+    with transaction.atomic():
+        for scope, key in keys:
+            bucket = _throttle_bucket(scope, key)
+            if bucket:
+                bucket.delete()
+
+
+def allow_public_submission(request, phone=""):
+    """Rate-limit public form POSTs by IP and by a valid submitted phone."""
+    from .models import MessagingSecuritySettings
+
+    limits = MessagingSecuritySettings.current()
+    now = timezone.now()
+    keys = [("public_ip", _request_ip(request))]
+    normalized_phone = normalise_ghana_phone(phone)
+    if valid_ghana_phone(normalized_phone):
+        keys.append(("public_phone", normalized_phone))
+    allowed = True
+    with transaction.atomic():
+        for scope, key in keys:
+            bucket = _throttle_bucket(scope, key, create=True, now=now)
+            if bucket.blocked_until and bucket.blocked_until > now:
+                allowed = False
+                continue
+            if bucket.attempt_count >= limits.public_form_max_submissions:
+                bucket.blocked_until = now + timedelta(minutes=limits.public_form_cooldown_minutes)
+                bucket.save(update_fields=["blocked_until", "updated_at"])
+                allowed = False
+                continue
+            bucket.attempt_count += 1
+            if bucket.attempt_count >= limits.public_form_max_submissions:
+                bucket.blocked_until = now + timedelta(minutes=limits.public_form_cooldown_minutes)
+            bucket.save(update_fields=["attempt_count", "blocked_until", "updated_at"])
+    return allowed
+
+
+def allow_recovery_submission(request, identity="", phone="", *, phase="request"):
+    """Rate-limit password recovery by IP and normalized identity/phone without storing them."""
+    from .models import MessagingSecuritySettings
+
+    limits = MessagingSecuritySettings.current()
+    now = timezone.now()
+    phase_prefix = {
+        "request": "rec_req",
+        "verify": "rec_ver",
+        "phone_enroll": "rec_enr",
+        "phone_verify": "rec_phv",
+    }.get(phase, "rec_ver")
+    scopes = [(f"{phase_prefix}_ip", _request_ip(request))]
+    normalized_identity = normalized_login_username(identity)
+    if normalized_identity:
+        scopes.append((f"{phase_prefix}_identity", normalized_identity))
+    normalized_phone = normalise_ghana_phone(phone)
+    if valid_ghana_phone(normalized_phone):
+        scopes.append((f"{phase_prefix}_phone", normalized_phone))
+    allowed = True
+    with transaction.atomic():
+        for scope, key in scopes:
+            bucket = _throttle_bucket(scope, key, create=True, now=now)
+            if bucket.blocked_until and bucket.blocked_until > now:
+                allowed = False
+                continue
+            if bucket.attempt_count >= limits.public_form_max_submissions:
+                bucket.blocked_until = now + timedelta(minutes=limits.public_form_cooldown_minutes)
+                bucket.save(update_fields=["blocked_until", "updated_at"])
+                allowed = False
+                continue
+            bucket.attempt_count += 1
+            if bucket.attempt_count >= limits.public_form_max_submissions:
+                bucket.blocked_until = now + timedelta(minutes=limits.public_form_cooldown_minutes)
+            bucket.save(update_fields=["attempt_count", "blocked_until", "updated_at"])
+    return allowed
 
 
 def send_sms(*, recipient, message, sender=None):

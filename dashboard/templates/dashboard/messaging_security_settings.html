@@ -1,0 +1,56 @@
+{% extends "dashboard/base.html" %}
+{% block title %}Messaging &amp; Security{% endblock %}
+{% block breadcrumb_current %}Messaging &amp; Security{% endblock %}
+{% block page_title %}Messaging &amp; Security{% endblock %}
+{% block page_subtitle %}<p class="topbar-subtitle">Appointment SMS delivery and server-side protection settings.</p>{% endblock %}
+{% block page_actions %}
+  <a class="btn btn-primary" data-modal-trigger data-modal-size="lg" hx-get="{% url 'dashboard:messaging_security_settings_edit' %}" hx-target="#clinic-modal-content" hx-swap="innerHTML" href="{% url 'dashboard:messaging_security_settings_edit' %}">Edit settings</a>
+{% endblock %}
+
+{% block content %}
+<section class="grid two-col">
+  <article class="panel">
+    <div class="panel-head"><div><h2 class="panel-title">Appointment SMS</h2><p class="panel-subtitle">Reception receives a short notice when a public request arrives.</p></div></div>
+    <div class="panel-body">
+      <p><strong>Notification destination</strong></p>
+      {% if destination_state == "saved" %}
+        <p><span class="badge completed">Saved</span> {{ messaging_settings.appointment_notification_phone }}</p>
+      {% elif destination_state == "invalid" %}
+        <p><span class="badge cancelled">Invalid</span> The saved Ghana number needs correction.</p>
+      {% else %}
+        <p><span class="badge waiting">Unconfigured</span> Set the number that should receive appointment request notices.</p>
+      {% endif %}
+      <p class="muted"><strong>SMS provider</strong><br>{% if provider_configured %}Arkesel credentials are available from environment configuration.{% else %}Unconfigured. The deployment environment must provide the Arkesel API key and sender ID.{% endif %}</p>
+    </div>
+  </article>
+
+  <article class="panel">
+    <div class="panel-head"><div><h2 class="panel-title">Login protection</h2><p class="panel-subtitle">Failed attempts are counted by client IP and normalized username.</p></div></div>
+    <div class="panel-body">
+      <p><strong>{{ messaging_settings.login_max_attempts }}</strong> failed attempts per <strong>{{ messaging_settings.login_window_minutes }} minutes</strong></p>
+      <p>Cooldown: <strong>{{ messaging_settings.login_cooldown_minutes }} minutes</strong></p>
+      <p class="muted">Blocked sign-ins use the same generic error shown for other login failures.</p>
+    </div>
+  </article>
+
+  <article class="panel">
+    <div class="panel-head"><div><h2 class="panel-title">Public form protection</h2><p class="panel-subtitle">Appointment and password recovery submissions are counted by IP and available identity or phone.</p></div></div>
+    <div class="panel-body">
+      <p><strong>{{ messaging_settings.public_form_max_submissions }}</strong> submissions per <strong>{{ messaging_settings.public_form_window_minutes }} minutes</strong></p>
+      <p>Cooldown: <strong>{{ messaging_settings.public_form_cooldown_minutes }} minutes</strong></p>
+      <p class="muted">Limits are enforced on the server. The current public contact page has no submission form, and patient registration is staff-only.</p>
+    </div>
+  </article>
+</section>
+
+<section class="panel" style="margin-top:16px">
+  <div class="panel-body">
+    <h2 class="panel-title">Change history</h2>
+    {% if messaging_settings.updated_by %}
+      <p>Last changed by <strong>{{ messaging_settings.updated_by.get_full_name|default:messaging_settings.updated_by.username }}</strong> on {{ messaging_settings.updated_at|date:"j M Y, H:i" }}.</p>
+    {% else %}
+      <p class="muted">These settings have not been changed by an administrator.</p>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

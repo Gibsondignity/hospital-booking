@@ -1,0 +1,25 @@
+{% extends base_template|default:"dashboard/base.html" %}
+{% block title %}Staff account details{% endblock %}
+{% block content %}
+<section class="{% if modal_request %}modal-panel{% else %}panel{% endif %}" data-modal-size="md"{% if modal_request %} role="document"{% endif %} aria-labelledby="clinic-modal-title">
+  <header class="{% if modal_request %}modal-heading{% else %}panel-head{% endif %}">
+    <h2 id="clinic-modal-title">{{ page_title }}</h2>
+    {% if modal_request %}<button class="icon-button modal-close" type="button" data-modal-close aria-label="Close dialog">×</button>{% else %}<a class="btn btn-secondary btn-sm" href="{% url 'accounts:staff_list' %}">Back to staff</a>{% endif %}
+  </header>
+  <div class="{% if modal_request %}modal-body{% else %}panel-body{% endif %}">
+    <div class="profile-heading"><div><h2>{{ member.get_full_name|default:member.username }}</h2><span class="muted">{{ member.username }}</span></div><span class="badge {% if member.is_active %}completed{% else %}cancelled{% endif %}">{% if member.is_active %}Active{% else %}Inactive{% endif %}</span></div>
+    <div class="meta">
+      <div><span class="muted">First name</span><strong>{{ member.first_name|default:"—" }}</strong></div>
+      <div><span class="muted">Last name</span><strong>{{ member.last_name|default:"—" }}</strong></div>
+      <div><span class="muted">Role</span><strong>{{ member.get_role_display }}{% if member.is_superuser %} · Superuser{% endif %}</strong></div>
+      <div><span class="muted">Phone</span><strong>{{ member.phone|default:"Not provided" }}</strong></div>
+      <div><span class="muted">Recovery phone</span><strong>{% if member.has_verified_phone %}Verified{% else %}Not verified{% endif %}</strong></div>
+      <div><span class="muted">Email</span><strong>{{ member.email|default:"Not provided" }}</strong></div>
+      <div><span class="muted">Professional title</span><strong>{{ member.staff_profile.professional_title|default:"—" }}</strong></div>
+      <div><span class="muted">Registration number</span><strong>{{ member.staff_profile.registration_number|default:"—" }}</strong></div>
+      <div><span class="muted">Department</span><strong>{{ member.staff_profile.department|default:"—" }}</strong></div>
+    </div>
+    <div class="form-actions{% if modal_request %} modal-footer{% endif %}">{% if modal_request %}<button class="btn btn-secondary" type="button" data-modal-close>Close</button>{% else %}<a class="btn btn-secondary" href="{% url 'accounts:staff_list' %}">Back to staff register</a>{% endif %}</div>
+  </div>
+</section>
+{% endblock %}

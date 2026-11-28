@@ -7,8 +7,9 @@
 
 {% block content %}
   <section class="panel form-card">
-    <form method="post" action="{{ request.get_full_path }}" enctype="multipart/form-data" novalidate{% if modal_request %} data-modal-form hx-post="{{ request.get_full_path }}" hx-target="#clinic-modal-content" hx-swap="innerHTML" hx-encoding="multipart/form-data"{% endif %}>
+    <form method="post" action="{{ request.get_full_path }}" enctype="multipart/form-data" novalidate{% if modal_request %} data-modal-form hx-post="{{ request.get_full_path }}" hx-target="#clinic-modal-content" hx-swap="innerHTML" hx-encoding="multipart/form-data"{% endif %}{% if sensitive_confirmation %} data-sensitive-confirmation="true" data-confirm-title="Confirm staff access change" data-confirm-message="You changed a staff role or active status. Save this access change?" data-confirm-action="Save access change"{% endif %}>
       {% csrf_token %}
+      {% if sensitive_confirmation %}<input type="hidden" name="sensitive_confirmation" value="">{% endif %}
       {{ form.non_field_errors }}
       <div class="form-section">
         <div class="form-section-heading">

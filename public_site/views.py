@@ -1,9 +1,12 @@
 from django.http import HttpResponsePermanentRedirect
 from django.shortcuts import redirect, render
+from django.db import transaction
 from django.urls import reverse
 from django.views.decorators.http import require_GET, require_http_methods
 
 from appointment.forms import AppointmentRequestForm
+from clinic.services import allow_public_submission
+from clinic.sms import enqueue_appointment_request_messages
 
 
 @require_GET
@@ -29,9 +32,15 @@ def contact(request):
 @require_http_methods(["GET", "POST"])
 def request_appointment(request):
     form = AppointmentRequestForm(request.POST or None)
-    if request.method == "POST" and form.is_valid():
-        form.save()
-        return redirect("public_site:request_received")
+    if request.method == "POST":
+        if not allow_public_submission(request, request.POST.get("phone", "")):
+            form.add_error(None, "Too many submissions. Please wait before sending another request.")
+            return render(request, "public_site/request_appointment.html", {"form": form}, status=429)
+        if form.is_valid():
+            with transaction.atomic():
+                appointment_request = form.save()
+                enqueue_appointment_request_messages(appointment_request)
+            return redirect("public_site:request_received")
     return render(request, "public_site/request_appointment.html", {"form": form})
 
 

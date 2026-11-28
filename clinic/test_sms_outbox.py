@@ -114,16 +114,16 @@ class SMSOutboxFlowTests(ClinicTestCase):
         outbox = SMSOutboxMessage.objects.get(patient=patient)
         self.assertEqual(outbox.event_key, f"patient-welcome:{patient.pk}")
         self.assertEqual(outbox.status, SMSOutboxMessage.Status.QUEUED)
-        self.assertEqual(outbox.message, f"Welcome to {self.configuration.name}. Your patient number is {patient.patient_number}. For appointments, call {self.configuration.phone}.")
+        self.assertEqual(outbox.message, f"Welcome to Eye Solutions. Your patient number is {patient.patient_number}. For appointments, call 030 266 4363 or 0550719972.")
         self.assertTrue(AuditLog.objects.filter(action="patient.created", resource_id=str(patient.pk)).exists())
         submit.assert_called_once_with(outbox.pk)
 
-    def test_opt_out_registration_records_suppression_reason_without_sending(self):
+    def test_registration_welcome_is_sent_even_when_renewal_sms_opt_in_is_off(self):
         with patch("clinic.sms.submit_sms_work") as submit:
             patient, _ = self._register(sms_opt_in="")
         outbox = SMSOutboxMessage.objects.get(patient=patient)
-        self.assertEqual(outbox.status, SMSOutboxMessage.Status.SUPPRESSED)
-        self.assertIn("not agreed", outbox.suppressed_reason)
+        self.assertEqual(outbox.status, SMSOutboxMessage.Status.QUEUED)
+        self.assertEqual(outbox.message, f"Welcome to Eye Solutions. Your patient number is {patient.patient_number}. For appointments, call 030 266 4363 or 0550719972.")
         submit.assert_not_called()
 
     def test_rolled_back_registration_has_no_patient_audit_or_outbox(self):
@@ -170,6 +170,7 @@ class SMSOutboxFlowTests(ClinicTestCase):
             process_outbox_message(SMSOutboxMessage.objects.get(patient=patient).pk)
         send.assert_called_once()
         self.assertEqual(send.call_args.kwargs["recipient"], "+233247000999")
+        self.assertEqual(send.call_args.kwargs["message"], f"Welcome to Eye Solutions. Your patient number is {patient.patient_number}. For appointments, call 030 266 4363 or 0550719972.")
         row = SMSOutboxMessage.objects.get(patient=patient)
         self.assertEqual(row.recipient, "+233247000999")
         self.assertEqual(row.status, SMSOutboxMessage.Status.ACCEPTED)
@@ -181,12 +182,11 @@ class SMSOutboxFlowTests(ClinicTestCase):
         row.status = SMSOutboxMessage.Status.QUEUED
         row.provider_reference = ""
         row.save(update_fields=["status", "provider_reference"])
-        with patch("clinic.sms.send_sms") as send:
+        with patch("clinic.sms.send_sms", return_value=SMSResult("accepted", "arkesel", "accepted", "msg-45")) as send:
             process_outbox_message(row.pk)
-        send.assert_not_called()
+        send.assert_called_once()
         row.refresh_from_db()
-        self.assertEqual(row.status, SMSOutboxMessage.Status.SUPPRESSED)
-        self.assertIn("not agreed", row.suppressed_reason)
+        self.assertEqual(row.status, SMSOutboxMessage.Status.ACCEPTED)
 
     @override_settings(ARKESEL_API_KEY="test-api-key", ARKESEL_SENDER_ID="Clinic", SMS_PROVIDER="arkesel")
     @patch("clinic.services.requests.post")

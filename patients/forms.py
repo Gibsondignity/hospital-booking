@@ -15,8 +15,8 @@ class PatientForm(StyledFormMixin, forms.ModelForm):
     registration_key = forms.UUIDField(required=False, widget=forms.HiddenInput())
     sms_opt_in = forms.BooleanField(
         required=False,
-        label="Patient agrees to receive SMS messages",
-        help_text="A registration welcome is queued only when the patient agrees.",
+        label="Patient agrees to receive SMS updates and renewal reminders",
+        help_text="The registration welcome and appointment messages requested by the patient are sent as transactional messages.",
     )
 
     def __init__(self, *args, **kwargs):

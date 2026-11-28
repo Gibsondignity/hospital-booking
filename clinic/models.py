@@ -6,6 +6,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 from datetime import time
+from uuid import uuid4
 
 from accounts.models import StaffRole
 
@@ -123,6 +124,11 @@ class SMSOutboxMessage(models.Model):
     class Event(models.TextChoices):
         PATIENT_WELCOME = "patient_welcome", "Patient registration welcome"
         GLASSES_RENEWAL = "glasses_renewal", "Glasses renewal reminder"
+        APPOINTMENT_REQUEST_ACK = "appointment_request_ack", "Appointment request acknowledgement"
+        APPOINTMENT_REQUEST_NOTICE = "appointment_request_notice", "New appointment request staff notice"
+        APPOINTMENT_CONFIRMED = "appointment_confirmed", "Appointment confirmation"
+        APPOINTMENT_CANCELLED = "appointment_cancelled", "Appointment cancellation"
+        SECURITY_CODE = "security_code", "Account security code"
 
     class Status(models.TextChoices):
         QUEUED = "queued", "Queued"
@@ -133,9 +139,12 @@ class SMSOutboxMessage(models.Model):
         UNCERTAIN = "uncertain", "Needs reconciliation"
         SUPPRESSED = "suppressed", "Suppressed"
 
-    patient = models.ForeignKey("patients.Patient", on_delete=models.PROTECT, related_name="sms_messages")
+    patient = models.ForeignKey("patients.Patient", on_delete=models.PROTECT, null=True, blank=True, related_name="sms_messages")
+    appointment_request = models.ForeignKey("appointment.AppointmentRequest", on_delete=models.PROTECT, null=True, blank=True, related_name="sms_messages")
+    appointment = models.ForeignKey("appointment.Appointment", on_delete=models.PROTECT, null=True, blank=True, related_name="sms_messages")
+    security_challenge = models.ForeignKey("clinic.SecurityCodeChallenge", on_delete=models.PROTECT, null=True, blank=True, related_name="sms_messages")
     renewal_due_date = models.DateField(null=True, blank=True, db_index=True)
-    event = models.CharField(max_length=32, choices=Event.choices)
+    event = models.CharField(max_length=40, choices=Event.choices)
     event_key = models.CharField(max_length=100, unique=True)
     recipient = models.CharField(max_length=24, blank=True)
     message = models.TextField(blank=True)
@@ -184,3 +193,79 @@ class SMSDeliveryReport(models.Model):
 
     def __str__(self):
         return f"{self.provider_status} · {self.received_at:%Y-%m-%d %H:%M}"
+
+
+class SecurityCodeChallenge(models.Model):
+    """Short-lived SMS verification challenge; only the slow hash of its code is stored."""
+
+    class Purpose(models.TextChoices):
+        PASSWORD_RESET = "password_reset", "Password reset"
+        PHONE_VERIFICATION = "phone_verification", "Recovery phone verification"
+
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="security_code_challenges")
+    purpose = models.CharField(max_length=24, choices=Purpose.choices, db_index=True)
+    phone = models.CharField(max_length=24)
+    code_hash = models.CharField(max_length=128)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    expires_at = models.DateTimeField(db_index=True)
+    failed_attempts = models.PositiveSmallIntegerField(default=0)
+    code_verified_at = models.DateTimeField(null=True, blank=True)
+    used_at = models.DateTimeField(null=True, blank=True)
+    invalidated_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["user", "purpose", "created_at"], name="clinic_code_user_purpose_idx")]
+
+    def __str__(self):
+        return f"{self.purpose} security challenge"
+
+
+class MessagingSecuritySettings(models.Model):
+    """Administrator-managed SMS destination and server-side throttle limits."""
+
+    appointment_notification_phone = models.CharField(max_length=24, blank=True)
+    login_max_attempts = models.PositiveSmallIntegerField(default=5)
+    login_window_minutes = models.PositiveSmallIntegerField(default=15)
+    login_cooldown_minutes = models.PositiveSmallIntegerField(default=15)
+    public_form_max_submissions = models.PositiveSmallIntegerField(default=5)
+    public_form_window_minutes = models.PositiveSmallIntegerField(default=15)
+    public_form_cooldown_minutes = models.PositiveSmallIntegerField(default=30)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="messaging_security_changes")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(login_max_attempts__gte=3, login_max_attempts__lte=10), name="messaging_login_attempts_safe_range"),
+            models.CheckConstraint(condition=models.Q(login_window_minutes__gte=5, login_window_minutes__lte=60), name="messaging_login_window_safe_range"),
+            models.CheckConstraint(condition=models.Q(login_cooldown_minutes__gte=5, login_cooldown_minutes__lte=60), name="messaging_login_cooldown_safe_range"),
+            models.CheckConstraint(condition=models.Q(public_form_max_submissions__gte=3, public_form_max_submissions__lte=20), name="messaging_public_attempts_safe_range"),
+            models.CheckConstraint(condition=models.Q(public_form_window_minutes__gte=5, public_form_window_minutes__lte=60), name="messaging_public_window_safe_range"),
+            models.CheckConstraint(condition=models.Q(public_form_cooldown_minutes__gte=5, public_form_cooldown_minutes__lte=120), name="messaging_public_cooldown_safe_range"),
+        ]
+
+    @classmethod
+    def current(cls):
+        settings_row, _created = cls.objects.get_or_create(pk=1)
+        return settings_row
+
+    def __str__(self):
+        return "Messaging and security settings"
+
+
+class SecurityThrottleBucket(models.Model):
+    """Hashed key counters for login and public-form rate limits."""
+
+    scope = models.CharField(max_length=24)
+    key_digest = models.CharField(max_length=64)
+    window_started_at = models.DateTimeField(default=timezone.now)
+    attempt_count = models.PositiveSmallIntegerField(default=0)
+    blocked_until = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["scope", "key_digest"], name="clinic_throttle_scope_digest_unique")]
+        indexes = [models.Index(fields=["updated_at"], name="clinic_throttle_updated_idx")]
+
+    def __str__(self):
+        return f"{self.scope} throttle bucket"

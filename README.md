@@ -11,9 +11,9 @@ The `eye-clinic-management` branch converts the original multi-hospital appointm
 - Eye-clinic appointments with references, practitioner validation, clash prevention and tracked status.
 - Appointment check-in, walk-in encounters, waiting queue and consultation status transitions.
 - Public eye-clinic website at `/` with clinic-configured contact details and a responsive appointment request form; staff dashboard remains at `/dashboard/`.
-- Reception-only public request inbox. Reception matches or registers a patient, checks availability, and converts a request into one scheduled appointment. Check-in creates the visit on the same operational timeline.
+- Reception-only public request inbox. Reception matches or registers a patient, checks availability, and confirms a request into one appointment. Check-in creates the visit on the same operational timeline.
 - Dashboard metrics calculated only from real patient, appointment and visit records.
-- Privacy-conscious audit events and a transactional SMS outbox. Reception-created patients enter the same registration operation from the patient modal and public-request intake; one consent-checked welcome is queued per patient and sent outside the database transaction.
+- Privacy-conscious audit events and a transactional SMS outbox. A new patient gets one Eye Solutions welcome with their assigned patient number. Public requests queue a separate pending acknowledgement and reception notice; reception confirmation and cancellation queue patient messages after successful status changes. SMS provider calls run after commit in the background.
 - Signed Arkesel delivery callbacks distinguish provider acceptance from delivery. Timeouts and expired worker claims remain uncertain until reception checks provider history; safe transport failures retry with capped backoff.
 
 ## Application structure
@@ -64,10 +64,17 @@ Copy `.env.example` to `.env` and configure the selected values before starting 
 - `DJANGO_SECRET_KEY`: required whenever `DJANGO_DEBUG=False`.
 - `DJANGO_DEBUG`: `True` only for local development.
 - `DJANGO_ALLOWED_HOSTS`: comma-separated host names.
+- `DJANGO_TRUSTED_PROXY_IPS`: optional comma-separated IPs of reverse proxies you operate. Forwarded client IP headers are ignored unless the direct peer is in this list.
 - `DJANGO_SECURE_SSL_REDIRECT`, `DJANGO_SECURE_HSTS_SECONDS`, `DJANGO_SECURE_HSTS_INCLUDE_SUBDOMAINS`, `DJANGO_SECURE_HSTS_PRELOAD`: deployment HTTPS and HSTS controls; production defaults enable HTTPS redirects and one year of HSTS. Enable subdomain coverage and preloading only after confirming that every applicable hostname supports HTTPS.
 - `DB_ENGINE`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`: database settings; SQLite is supported locally and PostgreSQL can be configured for production.
 - `ARKESEL_API_KEY`, `ARKESEL_SENDER_ID`, `SMS_PROVIDER`: SMS provider settings; exported host values take precedence over `.env`, and within the same source the corrected `ARKESEL_*` names take precedence over legacy `ARKESSEL_*` aliases when both are non-empty.
 - `ARKESEL_WEBHOOK_SECRET`, `ARKESEL_DELIVERY_CALLBACK_URL`: optional signed delivery callback settings. Set both after creating an Arkesel webhook secret and deploying the public HTTPS callback at `/communications/arkesel/delivery-report/`.
+
+Clinic administrators can set the appointment-request SMS destination and configure login/public-form throttles under Dashboard → Settings → Messaging & Security. The destination is optional until configured and must be a Ghana number. Login defaults to 5 failures per IP and normalized username within 15 minutes, followed by a 15-minute cooldown. Public forms allow 5 submissions per IP and valid phone number per 15 minutes, followed by a 30-minute cooldown. Safe minimum and maximum values are enforced server-side. Provider credentials remain in environment configuration and are never shown in the dashboard.
+
+Staff can recover passwords only by SMS to a verified phone on their account. Codes expire after five minutes, are single-use, allow five entry attempts, and have a 60-second resend cooldown. Existing staff phone values are not considered verified. Each staff member can add or update a recovery phone from My profile after re-entering their password and confirming the SMS code. For the initial superuser with no verified phone, run `python manage.py setup_superuser_recovery_phone <username>` from a trusted server console; the command prompts for the number without echoing it and queues a verification code through the normal outbox. The superuser must sign in and enter that code before SMS recovery is available. No email recovery path is provided.
+
+Password recovery, appointment submissions, and recovery-phone enrollment use the configured public-form throttle limits by client IP and available normalized account/phone identifiers. If a deployment uses a reverse proxy, configure only its trusted IPs in `DJANGO_TRUSTED_PROXY_IPS`; otherwise the application uses the direct remote address and ignores `X-Forwarded-For`.
 
 The project settings load the project-root `.env` by absolute path for both Django web processes and management commands. Host-exported variables take precedence over the file. The file is ignored by Git and must not be committed. Production deployments can instead configure variables through Docker Compose, systemd, or the deployment platform.
 
@@ -80,6 +87,8 @@ Run the one-shot SMS recovery worker every five minutes. It uses the same Django
 Glasses renewal reminders are disabled by default. After confirming the clinic's reminder time and current patient consent/contact data, enable them on the active clinic configuration. The default policy sends once on the due date from 09:00 Africa/Accra. `glasses_renewal_catch_up_days` defaults to `0`; use `process_clinic_sms --dry-run` to review aggregate candidate volumes before configuring an explicit catch-up window. A missing historical handover date remains in the staff review worklist and is excluded from reminders until corrected with an audit reason.
 
 Reception can view masked communication history at `/communications/sms/`. An uncertain result must be checked in Arkesel history before a staff member marks it safe to retry.
+
+Staff administrators can open Details and Edit actions in Staff & users. System/clinic administrators manage ordinary staff accounts; only Django superusers can manage administrator or superuser accounts. Ordinary role editing never sets Django's superuser flag. Role and active-status edits require an in-browser confirmation and are recorded with the actor and changed fields in the audit log.
 
 For an existing deployment, run `python manage.py setup_clinic_roles` after migrating so the receptionist group receives the new history and reconciliation permissions. Delivery changes from `accepted` to `delivered` only when the signed callback is configured and verified; without both callback settings, accepted messages remain accepted in history.
 

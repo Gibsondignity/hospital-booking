@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Account recovery{% endblock %} | Eye Solutions</title>
+  <link rel="icon" href="data:,">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root { color-scheme: light; --primary:#1E3A8A; --accent:#F59E0B; --bg:#F5F7FA; --surface:#fff; --ink:#1E293B; --muted:#64748B; --border:#E2E8F0; --input:#CBD5E1; --focus:rgba(245,158,11,.45); }
+    *,*::before,*::after{box-sizing:border-box}
+    body{min-height:100vh;margin:0;padding:20px;display:grid;place-items:center;color:var(--ink);background:var(--bg);font:16px/1.5 "Nunito",system-ui,sans-serif}
+    .shell{width:min(100%,480px)}
+    .card{padding:clamp(24px,5vw,40px);background:var(--surface);border:1px solid var(--border);border-top:4px solid var(--accent);border-radius:16px;box-shadow:0 20px 44px rgba(15,23,42,.08)}
+    .brand{display:flex;align-items:center;gap:12px;padding-bottom:18px;margin-bottom:22px;border-bottom:1px solid var(--border)}
+    .eye{width:44px;height:44px;display:grid;place-items:center;border-radius:11px;background:#FFF7ED;border:1px solid #FED7AA;color:var(--primary);font-size:22px}
+    .brand strong{display:block;color:var(--primary);font-size:1.08rem}.brand span{color:var(--muted);font-size:.9rem}
+    h1{margin:0;color:var(--primary);font-size:clamp(1.6rem,5vw,2rem);line-height:1.2}.intro{margin:8px 0 22px;color:var(--muted)}
+    form{display:grid;gap:16px}.field label{display:block;margin:0 0 7px;font-weight:700}
+    .form-control{width:100%;min-height:48px;padding:10px 14px;border:1px solid var(--input);border-radius:8px;color:var(--ink);background:white;font:inherit}
+    .form-control:focus{outline:3px solid var(--focus);border-color:var(--primary)}
+    .submit{min-height:48px;padding:11px 16px;border:1px solid var(--accent);border-radius:8px;background:#FF9F43;color:#0F172A;font:inherit;font-weight:700;cursor:pointer}
+    .submit:hover{background:var(--accent)}
+    .errorlist{list-style:none;padding:0;margin:6px 0 0;color:#991B1B;font-size:.95rem}
+    .error-box{padding:12px 14px;border:1px solid #FECACA;border-radius:8px;background:#FEE2E2;color:#991B1B}
+    .note{padding:12px 14px;border:1px solid #BFDBFE;border-radius:8px;background:#EFF6FF;color:#1E3A8A}
+    .links{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:20px;padding-top:16px;border-top:1px solid var(--border)}
+    a{color:var(--primary);font-weight:700;text-underline-offset:3px}a:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+    @media(max-width:480px){body{padding:14px}.card{padding:24px 18px;border-radius:12px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition-duration:.01ms!important}}
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <section class="card" aria-labelledby="recovery-title">
+      <div class="brand"><span class="eye" aria-hidden="true">◉</span><div><strong>Eye Solutions</strong><span>Secure staff account access</span></div></div>
+      {% block content %}{% endblock %}
+      <nav class="links" aria-label="Account recovery navigation">
+        <a href="{% url 'accounts:login' %}">Back to sign in</a>
+        <a href="{% url 'public_site:home' %}">Clinic website</a>
+      </nav>
+    </section>
+  </main>
+</body>
+</html>

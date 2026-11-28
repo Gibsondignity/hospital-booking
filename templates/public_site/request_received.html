@@ -5,11 +5,9 @@
   <div class="received-card">
     <span class="received-icon" aria-hidden="true">✓</span>
     <p class="eyebrow">Request received</p>
-    <h1>Thank you for contacting us.</h1>
-    <p>Your appointment request has been sent to reception. The clinic will contact you using the details you provided to confirm availability. This is not a confirmed appointment.</p>
-    {% if clinic_configuration.phone %}
-      <p>Need help sooner? Call <a href="tel:{{ clinic_configuration.phone }}">{{ clinic_configuration.phone }}</a>.</p>
-    {% endif %}
+    <h1>Thank you for contacting Eye Solutions.</h1>
+    <p>Your appointment request has been sent to reception. The team will contact you using the details you provided to confirm availability. This is not a confirmed appointment.</p>
+    <p>Need help sooner? Call <a href="tel:+233302664363">030 266 4363</a> or <a href="tel:+233550719972">0550719972</a>.</p>
     <a class="button button-primary" href="{% url 'public_site:home' %}">
       <span>Return to home</span>
       <span class="btn-arrow" aria-hidden="true">→</span>

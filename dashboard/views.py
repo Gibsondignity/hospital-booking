@@ -1,17 +1,29 @@
 from datetime import datetime, time, timedelta
+from functools import wraps
 
+from django.conf import settings
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.db import transaction
 from django.db.models import Count, Q
 from django.db.models.functions import TruncDate
+from django.http import HttpResponseForbidden
 from django.shortcuts import render
+from django.urls import reverse
 from django.utils import timezone
+from django.views.decorators.http import require_http_methods
 
 from accounts.models import StaffRole
 from appointment.models import Appointment
 from clinical.models import ClinicalExamination, EyeglassPrescription, FollowUpRecommendation
+from clinic.models import MessagingSecuritySettings
+from clinic.services import log_event, valid_ghana_phone
+from dashboard.modal import form_saved_response, render_dashboard_form
 from optical.models import CollectionRecordLine, OpticalOrder
 from patients.models import Patient
 from visits.models import Visit
+
+from .forms import MessagingSecuritySettingsForm
 
 PERIODS = {"today": ("Today", 1), "7d": ("Last 7 days", 7), "month": ("This month", None)}
 CLINICAL_ROLES = {StaffRole.SYSTEM_ADMIN, StaffRole.CLINIC_ADMIN, StaffRole.OPTOMETRIST, StaffRole.OPHTHALMOLOGIST, StaffRole.NURSE}
@@ -164,4 +176,75 @@ def dashboard(request):
         "can_view_optical": can_view_optical,
         "is_practitioner": is_practitioner,
         "follow_ups": [],
+    })
+
+
+def _administrator_only(view):
+    @login_required
+    @wraps(view)
+    def wrapped(request, *args, **kwargs):
+        if not request.user.is_clinic_administrator:
+            return HttpResponseForbidden("Administrator access is required.")
+        return view(request, *args, **kwargs)
+    return wrapped
+
+
+@_administrator_only
+@require_http_methods(["GET"])
+def messaging_security_settings(request):
+    configured = bool(
+        getattr(settings, "SMS_PROVIDER", "arkesel") == "arkesel"
+        and getattr(settings, "ARKESEL_API_KEY", "")
+        and (getattr(settings, "ARKESEL_SENDER_ID", "") or getattr(settings, "ARKESSEL_SENDER_ID", ""))
+    )
+    messaging_settings = MessagingSecuritySettings.current()
+    destination = messaging_settings.appointment_notification_phone
+    destination_valid = not destination or valid_ghana_phone(destination)
+    return render(request, "dashboard/messaging_security_settings.html", {
+        "messaging_settings": messaging_settings,
+        "destination_valid": destination_valid,
+        "provider_configured": configured,
+        "destination_state": "invalid" if destination and not destination_valid else "saved" if destination else "unconfigured",
+    })
+
+
+@_administrator_only
+@require_http_methods(["GET", "POST"])
+def messaging_security_settings_edit(request):
+    messaging_settings = MessagingSecuritySettings.current()
+    tracked_fields = (
+        "appointment_notification_phone",
+        "login_max_attempts",
+        "login_window_minutes",
+        "login_cooldown_minutes",
+        "public_form_max_submissions",
+        "public_form_window_minutes",
+        "public_form_cooldown_minutes",
+    )
+    before = {field: getattr(messaging_settings, field) for field in tracked_fields}
+    form = MessagingSecuritySettingsForm(request.POST or None, instance=messaging_settings)
+    if request.method == "POST" and form.is_valid():
+        with transaction.atomic():
+            messaging_settings = form.save(commit=False)
+            messaging_settings.updated_by = request.user
+            messaging_settings.save()
+            changed_fields = [field for field in tracked_fields if before[field] != getattr(messaging_settings, field)]
+            log_event(
+                actor=request.user,
+                action="messaging_security.settings_updated",
+                resource=messaging_settings,
+                metadata={
+                    "appointment_destination_configured": bool(messaging_settings.appointment_notification_phone),
+                    "changed_fields": changed_fields,
+                },
+            )
+        messages.success(request, "Messaging and security settings saved.")
+        return form_saved_response(request, reverse("dashboard:messaging_security_settings"))
+    return render_dashboard_form(request, "shared/form.html", {
+        "form": form,
+        "page_title": "Messaging & Security",
+        "section_title": "Notification destination and rate limits",
+        "section_description": "Set the staff notification number and safe server-side limits for sign-in and public forms.",
+        "submit_label": "Save settings",
+        "modal_size": "lg",
     })

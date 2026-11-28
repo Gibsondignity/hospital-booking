@@ -3,11 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  {% if clinic_configuration and clinic_configuration.name|lower != "test clinic" %}
-    <title>Staff sign in | {{ clinic_configuration.name }}</title>
-  {% else %}
-    <title>Staff sign in | Clinic portal</title>
-  {% endif %}
+  <title>Staff sign in | Eye Solutions</title>
   <link rel="icon" href="data:,">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -392,11 +388,7 @@
           {% endif %}
         </span>
         <div class="brand-copy">
-          {% if clinic_configuration and clinic_configuration.name|lower != "test clinic" %}
-            <p class="brand-name">{{ clinic_configuration.name }}</p>
-          {% else %}
-            <p class="brand-name">Eye Clinic</p>
-          {% endif %}
+          <p class="brand-name">Eye Solutions</p>
           <p class="brand-sub">Clinic staff workspace</p>
         </div>
       </div>
@@ -423,6 +415,7 @@
             {{ field.errors }}
           </div>
         {% endfor %}
+      <p class="login-subtitle" style="margin:-6px 0 0;text-align:right"><a class="back-link" href="{% url 'accounts:forgot_password' %}">Forgot password?</a></p>
         <button type="submit" class="submit-btn" id="login-submit">
           <span>Sign in to workspace</span>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 5l7 7-7 7"/></svg>

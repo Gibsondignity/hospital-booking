@@ -1,0 +1,17 @@
+{% extends "accounts/recovery_base.html" %}
+{% block title %}Enter SMS code{% endblock %}
+{% block content %}
+  <h1 id="recovery-title">Enter your SMS code</h1>
+  <p class="intro">If the account can use SMS recovery, a code was queued to its verified phone. Enter the 8-digit code within 5 minutes.</p>
+  <p class="note" role="status">For your security, this page gives the same response whether an account can receive a code or not.</p>
+  <form method="post" novalidate>
+    {% csrf_token %}
+    {% if form.non_field_errors %}<div class="error-box" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+    <div class="field">
+      <label for="{{ form.code.id_for_label }}">{{ form.code.label }}</label>
+      {{ form.code }}{{ form.code.errors }}
+    </div>
+    <button class="submit" type="submit">Verify code</button>
+  </form>
+  <p class="intro" style="margin:16px 0 0">Need another code? <a href="{% url 'accounts:forgot_password' %}">Request one again</a>. A short resend cooldown applies.</p>
+{% endblock %}

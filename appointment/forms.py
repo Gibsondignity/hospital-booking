@@ -5,7 +5,7 @@ from accounts.forms import StyledFormMixin
 from accounts.models import CustomUser, StaffRole
 from patients.forms import PatientSelectionMixin
 
-from clinic.services import normalise_ghana_phone
+from clinic.services import normalise_ghana_phone, valid_ghana_phone
 
 from .models import Appointment, AppointmentRequest
 
@@ -27,7 +27,10 @@ class AppointmentRequestForm(forms.ModelForm):
         self.fields["preferred_date"].widget.attrs["min"] = timezone.localdate().isoformat()
 
     def clean_phone(self):
-        return normalise_ghana_phone(self.cleaned_data["phone"])
+        phone = normalise_ghana_phone(self.cleaned_data["phone"])
+        if not valid_ghana_phone(phone):
+            raise forms.ValidationError("Enter a valid Ghana phone number.")
+        return phone
 
     def clean_preferred_date(self):
         preferred_date = self.cleaned_data["preferred_date"]

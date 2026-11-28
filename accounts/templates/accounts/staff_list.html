@@ -69,6 +69,7 @@
           <th>Role</th>
           <th>Phone</th>
           <th>Status</th>
+          {% if can_manage_accounts %}<th>Actions</th>{% endif %}
         </tr>
       </thead>
       <tbody>
@@ -79,9 +80,15 @@
           <td>{{ member.get_role_display }}</td>
           <td>{{ member.phone|default:"—" }}</td>
           <td><span class="badge {% if member.is_active %}completed{% else %}cancelled{% endif %}">{% if member.is_active %}Active{% else %}Inactive{% endif %}</span></td>
+          {% if can_manage_accounts %}
+            <td class="staff-actions">
+              <a class="btn btn-secondary btn-sm" data-modal-trigger data-modal-size="md" hx-get="{% url 'accounts:staff_detail' member.pk %}" hx-target="#clinic-modal-content" hx-swap="innerHTML" href="{% url 'accounts:staff_detail' member.pk %}">Details</a>
+              <a class="btn btn-secondary btn-sm" data-modal-trigger data-modal-size="lg" hx-get="{% url 'accounts:staff_edit' member.pk %}" hx-target="#clinic-modal-content" hx-swap="innerHTML" href="{% url 'accounts:staff_edit' member.pk %}">Edit</a>
+            </td>
+          {% endif %}
         </tr>
         {% empty %}
-        <tr><td colspan="5" class="table-empty-cell"><div class="empty-state"><strong>No staff accounts found</strong><p>Try adjusting the filters or add a new staff member.</p></div></td></tr>
+        <tr><td colspan="{% if can_manage_accounts %}6{% else %}5{% endif %}" class="table-empty-cell"><div class="empty-state"><strong>No staff accounts found</strong><p>Try adjusting the filters or add a new staff member.</p></div></td></tr>
         {% endfor %}
       </tbody>
     </table>

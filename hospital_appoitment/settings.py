@@ -31,6 +31,9 @@ if not SECRET_KEY:
     else:
         raise ImproperlyConfigured("DJANGO_SECRET_KEY must be configured when DEBUG is disabled.")
 ALLOWED_HOSTS = [host.strip() for host in os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if host.strip()]
+TRUSTED_PROXY_IPS = tuple(
+    ip.strip() for ip in os.environ.get("DJANGO_TRUSTED_PROXY_IPS", "").split(",") if ip.strip()
+)
 
 # The corrected spelling takes precedence; keep the older project spelling as
 # a fallback for deployments that already exported it.

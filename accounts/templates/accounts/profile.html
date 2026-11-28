@@ -18,6 +18,11 @@
       <div><span class="muted">Role</span><strong>{{ user.get_role_display }}</strong></div>
       <div><span class="muted">Email</span><strong>{{ user.email|default:"Not provided" }}</strong></div>
       <div><span class="muted">Phone</span><strong>{{ user.phone|default:"Not provided" }}</strong></div>
+      <div><span class="muted">Recovery phone</span><strong>{% if user.has_verified_phone %}Verified{% else %}Not verified{% endif %}</strong></div>
+    </div>
+    <div class="profile-subsection">
+      {% if user.has_verified_phone %}<p>Your recovery phone was verified on {{ user.phone_verified_at|date:"j M Y, H:i" }}.</p>{% else %}<p class="muted">Add and verify a phone number to recover your account by SMS.</p>{% endif %}
+      <a class="btn btn-secondary" href="{% url 'accounts:profile_phone_enroll' %}">{% if user.has_verified_phone %}Update recovery phone{% else %}Add recovery phone{% endif %}</a>
     </div>
   </div>
 </section>

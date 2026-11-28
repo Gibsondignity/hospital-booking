@@ -18,7 +18,7 @@ def sms_history(request):
     rows = SMSOutboxMessage.objects.select_related("patient").order_by("-created_at")
     if query:
         rows = rows.filter(
-            Q(recipient_phone__icontains=query)
+            Q(recipient__icontains=query)
             | Q(provider_reference__icontains=query)
             | Q(patient__first_name__icontains=query)
             | Q(patient__last_name__icontains=query)

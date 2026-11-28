@@ -477,7 +477,7 @@ class CollectionRenewalTests(OpticalTestCase):
         patient.sms_opt_in = False
         patient.save(update_fields=["sms_opt_in", "updated_at"])
         row = SMSOutboxMessage.objects.get(patient=patient, event=SMSOutboxMessage.Event.GLASSES_RENEWAL)
-        with patch("clinic.sms.send_sms") as send:
+        with patch("clinic.sms.timezone.now", return_value=now), patch("clinic.sms.send_sms") as send:
             process_outbox_message(row.pk)
         row.refresh_from_db()
         self.assertEqual(row.status, SMSOutboxMessage.Status.SUPPRESSED)

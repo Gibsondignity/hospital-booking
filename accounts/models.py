@@ -21,7 +21,12 @@ class CustomUser(AbstractUser):
 
     role = models.CharField(max_length=24, choices=StaffRole.choices, default=StaffRole.RECEPTIONIST, db_index=True)
     phone = models.CharField(max_length=20, blank=True)
+    phone_verified_at = models.DateTimeField(null=True, blank=True)
     profile_picture = models.ImageField(upload_to="staff/profiles/", blank=True, null=True)
+
+    @property
+    def has_verified_phone(self):
+        return bool(self.phone and self.phone_verified_at)
 
     def __str__(self):
         return self.get_full_name() or self.username

@@ -109,13 +109,19 @@
         </a>
       {% endif %}
 
-      {% if perms.accounts.view_customuser or user.is_staff %}
+      {% if perms.accounts.view_customuser or user.is_staff or user.is_clinic_administrator %}
         <span class="nav-label">Administration</span>
       {% endif %}
       {% if perms.accounts.view_customuser %}
         <a href="{% url 'accounts:staff_list' %}" class="{% if request.resolver_match.namespace == 'accounts' and request.resolver_match.url_name == 'staff_list' %}active{% endif %}">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7" r="4"/><path d="M2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M16 4a4 4 0 0 1 0 7M18 14a5 5 0 0 1 4 5v2"/></svg>
           <span>Staff</span>
+        </a>
+      {% endif %}
+      {% if user.is_clinic_administrator %}
+        <a href="{% url 'dashboard:messaging_security_settings' %}" class="{% if request.resolver_match.url_name == 'messaging_security_settings' or request.resolver_match.url_name == 'messaging_security_settings_edit' %}active{% endif %}">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v2M12 19v2M4.2 6.2l1.4 1.4m12.8 8.8 1.4 1.4M3 12h2m14 0h2M4.2 17.8l1.4-1.4m12.8-8.8 1.4-1.4"/><circle cx="12" cy="12" r="4"/></svg>
+          <span>Settings</span>
         </a>
       {% endif %}
     </nav>
@@ -386,7 +392,12 @@
 
   document.addEventListener('submit', event => {
     const form = event.target;
-    if (form.matches('[data-confirm-submit]') && form.dataset.confirmed !== 'true') {
+    const sensitiveChange = form.dataset.sensitiveConfirmation === 'true'
+      && [...form.querySelectorAll('[data-confirm-sensitive]')].some(field => {
+        if (field.type === 'checkbox') return String(field.checked) !== field.dataset.initialChecked;
+        return field.value !== field.dataset.initialValue;
+      });
+    if ((form.matches('[data-confirm-submit]') || sensitiveChange) && form.dataset.confirmed !== 'true') {
       event.preventDefault();
       confirmationForm = form;
       opener = document.activeElement;
@@ -442,6 +453,8 @@
     if (!form) return;
     confirmationForm = null;
     form.dataset.confirmed = 'true';
+    const confirmationInput = form.querySelector('[name="sensitive_confirmation"]');
+    if (confirmationInput) confirmationInput.value = 'yes';
     closeDialog(true);
     form.requestSubmit();
   });

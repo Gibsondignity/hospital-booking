@@ -2,7 +2,7 @@
 {% block title %}SMS communication history{% endblock %}
 {% block breadcrumb_current %}SMS history{% endblock %}
 {% block page_title %}SMS history{% endblock %}
-{% block page_subtitle %}<p class="topbar-subtitle">Patient registration messages and provider delivery outcomes.</p>{% endblock %}
+{% block page_subtitle %}<p class="topbar-subtitle">Patient messages, reception notifications, and provider delivery outcomes.</p>{% endblock %}
 
 {% block content %}
 <section class="panel table-panel">
@@ -63,7 +63,7 @@
             <td>{{ row.masked_recipient }}</td>
             <td>{{ row.get_event_display }}</td>
             <td>{{ row.created_at|date:"j M Y, H:i" }}</td>
-            <td><span class="badge {% if row.status == 'sent' or row.status == 'delivered' %}completed{% elif row.status == 'failed' %}cancelled{% else %}waiting{% endif %}">{{ row.get_status_display }}</span></td>
+            <td><span class="badge {% if row.status == 'accepted' or row.status == 'delivered' %}completed{% elif row.status == 'rejected' or row.status == 'suppressed' %}cancelled{% else %}waiting{% endif %}">{{ row.get_status_display }}</span></td>
             <td>{{ row.attempts }}</td>
             <td>{{ row.provider_reference|default:"—" }}</td>
             <td>
@@ -74,7 +74,7 @@
             </td>
           </tr>
         {% empty %}
-          <tr><td colspan="7" class="table-empty-cell"><div class="empty-state"><strong>No SMS communication recorded</strong><p>Messages queued for patients will appear here.</p></div></td></tr>
+          <tr><td colspan="7" class="table-empty-cell"><div class="empty-state"><strong>No SMS communication recorded</strong><p>Queued patient and reception messages will appear here.</p></div></td></tr>
         {% endfor %}
       </tbody>
     </table>

@@ -10,6 +10,7 @@ from clinic.test_helpers import ClinicTestCase
 from appointment.models import Appointment
 from clinical.models import ClinicalExamination, EyeglassPrescription, FollowUpRecommendation
 from visits.models import Visit
+from clinic.models import AuditLog, MessagingSecuritySettings
 
 
 class AppShellParser(HTMLParser):
@@ -198,3 +199,53 @@ class DashboardTests(ClinicTestCase):
             response = self.client.get(reverse("dashboard:home"))
         self.assertEqual(response.status_code, 200)
         self.assertLessEqual(len(queries), 32)
+
+    def test_messaging_security_settings_are_administrator_only(self):
+        url = reverse("dashboard:messaging_security_settings")
+        self.client.force_login(self.receptionist)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.client.force_login(self.accountant)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.client.force_login(self.administrator)
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Messaging &amp; Security")
+        self.assertContains(response, "Unconfigured")
+        edit = self.client.get(reverse("dashboard:messaging_security_settings_edit"), headers={"HX-Request": "true"})
+        self.assertContains(edit, "data-modal-form")
+        self.assertContains(edit, "Failed login attempts")
+
+    def test_messaging_settings_normalize_and_audit_destination_and_safe_limits(self):
+        self.client.force_login(self.administrator)
+        url = reverse("dashboard:messaging_security_settings_edit")
+        valid_data = {
+            "appointment_notification_phone": "024 123 4567",
+            "login_max_attempts": "6",
+            "login_window_minutes": "20",
+            "login_cooldown_minutes": "30",
+            "public_form_max_submissions": "8",
+            "public_form_window_minutes": "15",
+            "public_form_cooldown_minutes": "45",
+        }
+        invalid = self.client.post(url, {**valid_data, "appointment_notification_phone": "not a Ghana number"}, headers={"HX-Request": "true"})
+        self.assertEqual(invalid.status_code, 200)
+        self.assertContains(invalid, "valid Ghana number")
+        self.assertIsNone(MessagingSecuritySettings.current().updated_by)
+
+        saved = self.client.post(url, valid_data, headers={"HX-Request": "true"})
+        self.assertEqual(saved.status_code, 204)
+        self.assertEqual(saved.headers["HX-Trigger"], "clinic-modal-saved")
+        config = MessagingSecuritySettings.current()
+        self.assertEqual(config.appointment_notification_phone, "+233241234567")
+        self.assertEqual(config.login_max_attempts, 6)
+        self.assertEqual(config.public_form_cooldown_minutes, 45)
+        self.assertEqual(config.updated_by, self.administrator)
+        audit = AuditLog.objects.get(action="messaging_security.settings_updated", actor=self.administrator)
+        self.assertIn("appointment_notification_phone", audit.metadata["changed_fields"])
+        self.assertIsNotNone(audit.timestamp)
+
+        disabled = self.client.post(url, {**valid_data, "login_max_attempts": "0"}, headers={"HX-Request": "true"})
+        self.assertEqual(disabled.status_code, 200)
+        self.assertContains(disabled, "Ensure this value is greater than or equal to 3")
+        config.refresh_from_db()
+        self.assertEqual(config.login_max_attempts, 6)
